@@ -1,0 +1,1 @@
+"""Synthetic hardware simulator adapters."""

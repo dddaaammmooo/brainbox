@@ -1,0 +1,1 @@
+"""g.tec acquisition adapters."""

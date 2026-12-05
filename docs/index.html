@@ -1,0 +1,466 @@
+<title>Compumedics Wire Protocols</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+:root{
+  --paper:#F3F5F2; --surface:#FFFFFF; --ink:#16201C; --muted:#56665E; --rule:#D7DFDA; --grid:#E6ECE8;
+  --accent:#0D6670; --accent-soft:#DCEFF0; --obs:#1F7A4D; --inf:#A85A12; --unk:#9C2F44;
+  --obs-bg:#E2F2E8; --inf-bg:#F7EBDD; --unk-bg:#F6E1E5;
+  --f1:#CFE6E8; --f2:#E8E1CF; --f3:#DCD6EA; --f4:#D6E8D3; --f5:#EAD3D8; --f6:#D3DDEA;
+  --code-bg:#EEF2EF;
+  --display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --body:"Source Sans 3","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;
+  --paper:#0E1412; --surface:#151E1B; --ink:#DCE6E1; --muted:#93A69D; --rule:#2A3833; --grid:#1C2723;
+  --accent:#55C2CB; --accent-soft:#16363A; --obs:#6FD39B; --inf:#E5A65E; --unk:#EE8798;
+  --obs-bg:#173126; --inf-bg:#352718; --unk-bg:#3A1C24;
+  --f1:#1E3B3E; --f2:#3A3322; --f3:#2C2840; --f4:#22371F; --f5:#3D2329; --f6:#202D3E;
+  --code-bg:#121A17;
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --paper:#0E1412; --surface:#151E1B; --ink:#DCE6E1; --muted:#93A69D; --rule:#2A3833; --grid:#1C2723;
+  --accent:#55C2CB; --accent-soft:#16363A; --obs:#6FD39B; --inf:#E5A65E; --unk:#EE8798;
+  --obs-bg:#173126; --inf-bg:#352718; --unk-bg:#3A1C24;
+  --f1:#1E3B3E; --f2:#3A3322; --f3:#2C2840; --f4:#22371F; --f5:#3D2329; --f6:#202D3E;
+  --code-bg:#121A17;
+}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font:400 16px/1.6 var(--body);margin:0;padding-inline:16px;
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);
+  background-size:24px 24px;background-attachment:fixed}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:220px minmax(0,1fr);gap:40px;padding-block:32px 80px}
+@media (max-width:900px){.wrap{grid-template-columns:minmax(0,1fr);gap:16px}}
+nav.toc{position:sticky;top:calc(env(safe-area-inset-top,0px) + 24px);align-self:start;font-size:14px}
+nav.toc .label{font:600 11px/1 var(--display);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+nav.toc ol{list-style:none;margin:0 0 20px;padding:0;display:grid;gap:2px}
+nav.toc a{display:flex;justify-content:space-between;gap:8px;padding:5px 8px;border-radius:4px;text-decoration:none;color:var(--ink)}
+nav.toc a:hover{background:var(--accent-soft)}
+nav.toc a small{color:var(--muted);font-family:var(--mono);font-size:11px}
+@media (max-width:900px){nav.toc{position:static}nav.toc ol{display:flex;flex-wrap:wrap;gap:6px}
+  nav.toc a{border:1px solid var(--rule);background:var(--surface)} nav.toc a small{display:none}}
+main{min-width:0}
+header.hero{padding-bottom:24px;border-bottom:2px solid var(--ink);margin-bottom:28px}
+.eyebrow{font:600 12px/1 var(--display);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+h1{font:800 clamp(34px,5vw,56px)/1 var(--display);font-stretch:80%;margin:.35em 0 .3em;text-wrap:balance;letter-spacing:-.01em}
+h2{font:750 30px/1.1 var(--display);font-stretch:85%;margin:0 0 6px;text-wrap:balance}
+h3{font:700 19px/1.25 var(--display);font-stretch:90%;margin:30px 0 10px;text-wrap:balance}
+h4{font:600 14px/1.3 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:22px 0 8px}
+p,li{max-width:70ch}
+.lede{font-size:19px;color:var(--muted);max-width:62ch;margin:0}
+section.device{background:var(--surface);border:1px solid var(--rule);border-radius:6px;padding:28px clamp(16px,3vw,36px) 32px;margin:0 0 36px}
+section.plain{margin:0 0 36px}
+.devhead{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 20px;border-bottom:1px solid var(--rule);padding-bottom:14px;margin-bottom:18px}
+.devhead .sub{color:var(--muted);font-size:15px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:600 12px/1 var(--mono);padding:5px 8px;border-radius:3px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.tag{display:inline-block;font:600 10.5px/1 var(--mono);padding:3px 5px;border-radius:3px;vertical-align:1px;letter-spacing:.02em}
+.tag.o{background:var(--obs-bg);color:var(--obs)} .tag.i{background:var(--inf-bg);color:var(--inf)} .tag.u{background:var(--unk-bg);color:var(--unk)}
+.tablebox{overflow-x:auto;margin:10px 0 6px;border:1px solid var(--rule);border-radius:4px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:14.5px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font:600 12px/1.2 var(--display);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--paper);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td code,p code,li code{font-family:var(--mono);font-size:.86em;background:var(--code-bg);padding:1px 4px;border-radius:3px}
+td.num,.num{font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:13px;white-space:nowrap}
+pre.code{font:13px/1.55 var(--mono);background:var(--code-bg);border:1px solid var(--rule);border-radius:4px;padding:14px 16px;overflow-x:auto;margin:10px 0}
+pre.code .c{color:var(--muted)}
+.matrix td:first-child{font-weight:700;font-family:var(--display);white-space:nowrap}
+/* packet strip */
+.pkt{margin:12px 0 18px}
+.pkt .cap{font:600 13px/1.3 var(--display);margin-bottom:6px;display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.pkt .cap span{font:400 12px var(--mono);color:var(--muted)}
+.strip{display:flex;overflow-x:auto;border:1px solid var(--ink);border-radius:3px;background:var(--surface)}
+.fld{flex:0 0 auto;border-right:1px solid var(--ink);padding:6px 8px 7px;min-width:64px}
+.fld:last-child{border-right:0}
+.fld .off{font:400 10.5px/1 var(--mono);color:var(--muted)}
+.fld .nm{font:600 13px/1.25 var(--mono);margin-top:4px;white-space:nowrap}
+.fld .ty{font:400 11px/1.2 var(--mono);color:var(--muted);margin-top:2px;white-space:nowrap}
+.fld.k1{background:var(--f1)}.fld.k2{background:var(--f2)}.fld.k3{background:var(--f3)}.fld.k4{background:var(--f4)}.fld.k5{background:var(--f5)}.fld.k6{background:var(--f6)}
+.callout{border-left:3px solid var(--inf);background:var(--inf-bg);padding:10px 14px;border-radius:0 4px 4px 0;margin:14px 0;font-size:15px}
+.callout.ok{border-color:var(--obs);background:var(--obs-bg)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+.open li{margin-bottom:4px}
+pre.mermaid{background:var(--surface);border:1px solid var(--rule);border-radius:4px;padding:10px;overflow-x:auto;text-align:center}
+.legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px;font-size:14px;color:var(--muted)}
+footer{color:var(--muted);font-size:13px;border-top:1px solid var(--rule);padding-top:16px}
+@media (prefers-reduced-motion:no-preference){nav.toc a{transition:background .15s}}
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="label">Reference</div>
+  <ol>
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#conventions">Shared conventions</a></li>
+  </ol>
+  <div class="label">Devices</div>
+  <ol>
+    <li><a href="#grael">Grael <small>UDP+TCP</small></a></li>
+    <li><a href="#neuvo">Neuvo <small>TCP</small></a></li>
+    <li><a href="#siesta">Siesta <small>UDP/IR</small></a></li>
+    <li><a href="#eseries">E-Series <small>mcast</small></a></li>
+    <li><a href="#nuamps">NuAmps <small>USB</small></a></li>
+    <li><a href="#synamps">SynAmps <small>USB</small></a></li>
+  </ol>
+  <div class="label">Using it</div>
+  <ol>
+    <li><a href="#python">Python package</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="hero">
+  <div class="eyebrow">Protocol reference</div>
+  <h1>Compumedics Wire Protocols</h1>
+  <p class="lede">Six Compumedics and Neuroscan amplifier families: the transports they use, every packet exchanged with the host, and how samples are framed and scaled. Each one is implemented in a Python package that includes a simulator for each device.</p>
+  <div class="callout" style="margin-top:18px">Not yet validated against live hardware.</div>
+</header>
+
+<section class="plain" id="overview">
+  <h2>Overview</h2>
+  <p>Four of the devices use Ethernet or WiFi and two use USB. The four network devices each use a different transport design.</p>
+  <div class="tablebox"><table class="matrix">
+    <thead><tr><th>Device</th><th>Discovery</th><th>Control</th><th>Samples</th><th>Sample format</th></tr></thead>
+    <tbody>
+      <tr><td>Grael PSG / EEG</td><td>UDP bcast → 5710</td><td>UDP 5705, request/reply</td><td>TCP 5707</td><td>264-byte frame, float32 per channel</td></tr>
+      <tr><td>Neuvo</td><td>mcast 234.0.0.1:5813</td><td colspan="2">TCP 4567, one connection for both, no replies</td><td>int32 raw, or delta-coded on fw ≥ 3.0</td></tr>
+      <tr><td>Siesta / SynAmps Wireless</td><td>none (IR config)</td><td>UDP, register on 5709</td><td>UDP to host port</td><td>514-byte datagram, int16, 1 s frames</td></tr>
+      <tr><td>E-Series</td><td>mcast 234.5.6.8:3456</td><td>mcast 234.5.6.7:3456</td><td>mcast 234.6.x.y:3456</td><td>79 × int16 per 512 Hz tick</td></tr>
+      <tr><td>NuAmps / ScanLT</td><td>USB 0B6E:1B8B</td><td colspan="2">WinUSB, one bulk OUT + one bulk IN pipe, <code>AA … 55</code> frames</td><td>40 × 24-bit BE per sample, 1 kHz</td></tr>
+      <tr><td>SynAmps2 / RT</td><td>USB 0B6E:0006 (0005 = no firmware)</td><td>bulk EP 0x02 + vendor req</td><td>bulk EP 0x86</td><td>int32 counter + 70 slots per point</td></tr>
+    </tbody>
+  </table></div>
+  <p>Third-party hardware is out of scope: Vivotek IP cameras (standard RTSP/HTTP) for Compumedics Digital Video, and Polhemus and NDI position trackers.</p>
+</section>
+
+<section class="plain" id="conventions">
+  <h2>Shared conventions</h2>
+  <div class="cols">
+    <div>
+      <h4>Byte order</h4>
+      <p>Fields are little-endian. The exceptions are the Siesta registration ports (network order) and NuAmps sample values (24-bit big-endian).</p>
+    </div>
+    <div>
+      <h4>Four-character opcodes</h4>
+      <p>Grael opcodes are four ASCII characters packed big-endian into a <code>u32</code>: <code>'DSts'</code> = <code>0x44537473</code>. The value is sent little-endian, so on the wire it reads <code>73 74 53 44</code> ("stSD"). Siesta does the same with two-character codes: <code>'GS'</code> is sent as <code>53 47</code>.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ GRAEL ============================ -->
+<section class="device" id="grael">
+  <div class="devhead"><div><h2>Grael PSG / Grael EEG</h2><div class="sub">Ethernet · PSG and EEG variants</div></div>
+    <div class="chips"><span class="chip">UDP 5710 beacon</span><span class="chip">UDP 5705 control</span><span class="chip">TCP 5707 data</span></div></div>
+
+  <h3>Transports</h3>
+  <div class="tablebox"><table><thead><tr><th>Channel</th><th>Transport</th><th>Detail</th></tr></thead><tbody>
+    <tr><td>Discovery</td><td>UDP broadcast → 5710</td><td>Every unit broadcasts a beacon periodically. Listen with <code>SO_BROADCAST</code> and <code>SO_REUSEADDR</code>.</td></tr>
+    <tr><td>Commands</td><td>UDP unicast → 5705</td><td>One command in flight at a time, re-sent every 1.5 s until the reply arrives. Set-IP is always sent to 255.255.255.255.</td></tr>
+    <tr><td>Samples</td><td>TCP → 5707</td><td>A continuous stream of 264-byte frames. If no data arrives for 8 s, the host drops and reconnects.</td></tr>
+    <tr><td>External DC box</td><td>TCP → 10001</td><td>The optional "EX-Link" box is a DATAQ unit behind a Lantronix serial server, speaking ASCII (<code>M0018</code>, <code>X00</code>, <code>L…</code>, <code>S1</code>). It is not the Grael.</td></tr>
+  </tbody></table></div>
+
+  <h3>Packet header</h3>
+  <div class="pkt" data-pkt='{"cap":"Command (host → device)","note":"12 bytes + payload","f":[[0,4,"magic","u32 = 0x12",1],[4,4,"device_id","u32",2],[8,4,"opcode","FourCC",3],[12,0,"payload…","per opcode",4]]}'></div>
+  <div class="pkt" data-pkt='{"cap":"Reply (device → host)","note":"≥ 16 bytes, multiple of 4","f":[[0,4,"magic","0x12",1],[4,4,"device_id","echo",2],[8,4,"opcode","echo",3],[12,4,"result","u32",5],[16,0,"payload…","",4]]}'></div>
+  <p>The <code>device_id</code> comes from the beacon. A reply is valid only if words 0 to 2 echo the request.</p>
+
+  <h3>Commands</h3>
+  <div class="tablebox"><table><thead><tr><th>Opcode</th><th>Class</th><th>Len</th><th>Payload</th></tr></thead><tbody>
+    <tr><td><code>'DSts'</code></td><td>GetStatus</td><td class="num">12</td><td>none; the reply carries the status block below</td></tr>
+    <tr><td><code>'PROM'</code></td><td>NonVolatileRead</td><td class="num">16</td><td><code>u32 page</code>. Page 0 is the calibration table (magic <code>0xDEADFACE</code>, up to 70 records). Page 3 holds option flags (magic <code>0xDEADBEEF</code>).</td></tr>
+    <tr><td><code>'PROM'</code></td><td>NonVolatileWrite</td><td class="num">528</td><td><code>u32 page</code> + a 512-byte block</td></tr>
+    <tr><td><code>'Rate'</code></td><td>SetDataRate</td><td class="num">20</td><td><code>u32 master_rate</code> (256/512/1024/2048), <code>u32 resp_impedance</code></td></tr>
+    <tr><td><code>'SWav'</code></td><td>SetWaveform</td><td class="num">20</td><td><code>(0,0)</code> off · <code>(4,1)</code> cal signal · <code>(0x10, 2|4|8)</code> impedance tone</td></tr>
+    <tr><td><code>'LDac'</code></td><td>LoadDAC</td><td class="num">268</td><td>256-byte test waveform: a sine for impedance, or a 25% square for calibration</td></tr>
+    <tr><td><code>'ILed'</code></td><td>SetLED</td><td class="num">20</td><td><code>u32 mask_lo</code> (electrodes 0 to 27), <code>u32 mask_hi</code>, for the headbox impedance LEDs</td></tr>
+    <tr><td><code>'Name'</code></td><td>SetName</td><td class="num">20+</td><td>UTF-8 name, up to 100 chars, NUL terminated</td></tr>
+    <tr><td><code>'IpAd'</code></td><td>IpAddr</td><td class="num">12 / 24</td><td>Without a payload it reads the IP settings. With <code>u32 ip, mask, gateway</code> it sets them; ip = 0 selects DHCP. Always broadcast.</td></tr>
+    <tr><td><code>'FwUp'</code></td><td>Upgrade</td><td class="num">?</td><td>Firmware <code>GRAELnnn.BIN</code>, copied by offset, then validate, erase, write and verify. Not implemented, because a failed upgrade could brick the unit.</td></tr>
+  </tbody></table></div>
+  <p>Result codes: 0 OK, 1 bad command, 3 bad parameter, 4 device busy, 5 insufficient memory, 6 calibration table invalid, 7 no strobe, 8 strobe timeout. Codes 2 and 5 are transient; re-send the command.</p>
+
+  <h3>Status reply (<code>'DSts'</code>)</h3>
+  <div class="pkt" data-pkt='{"cap":"Status payload","note":"offsets from start of reply","f":[[16,4,"hw_ver","hi.lo",1],[20,6,"mac","u8[6]+pad",2],[28,4,"fw_ver","hi.lo",1],[32,4,"fw_build","u32",1],[36,4,"ip","",6],[40,4,"mask","",6],[44,4,"gw","",6],[48,4,"stream_dest","ip",6],[52,4,"flags","bits",5],[56,0,"name","utf-8 ≤65",4]]}'></div>
+  <p>Flags: bits 0 to 1 give the mode (idle, raw, cooked or test), bit 3 means calibration bad, bit 4 DHCP, bit 5 oximeter present.</p>
+
+  <h3>Sample frame (TCP 5707)</h3>
+  <div class="pkt" data-pkt='{"cap":"Frame","note":"264 bytes = 66 × u32 LE, one per master-rate tick","f":[[0,4,"sync","0xFFFFFFFF",5],[4,4,"seq","+1 / frame",3],[8,224,"ch 0–55","float32 × 56",1],[232,4,"status","int32",2],[236,16,"ch 56–59","int32 × 4",4],[252,12,"unused","",6]]}'></div>
+  <p>Channels 0 to 55 are float32 (EEG, EOG, EMG, ECG, legs, respiratory, pressure, airflow, light, position, mic). Channels 56 to 59 are int32: SpO2, pulse, oximeter status and pleth. Accept a frame only when the next frame also starts with the sync word and <code>seq+1</code>. Each channel is low-pass filtered at 0.4 × its rate, then decimated.</p>
+
+  <h3>Session</h3>
+  <pre class="mermaid">
+sequenceDiagram
+  participant H as Host
+  participant G as Grael
+  G-->>H: beacon (UDP bcast :5710) model, id, hw, ip, name
+  H->>G: DSts (UDP :5705)
+  G->>H: status
+  H->>G: PROM page 0, page 3
+  G->>H: calibration, options
+  H->>G: Rate 256..2048
+  G->>H: OK (echo rate)
+  H->>G: TCP connect :5707
+  G-->>H: 264-byte frames, seq+1 each
+  Note over H,G: optional LDac + SWav (cal / impedance), ILed
+  </pre>
+
+  <h4>Open questions</h4>
+  <ul class="open"><li>Firmware-upgrade packet sequence</li><li>Meaning of frame word 58 and words 63 to 65</li><li>Byte order of the IPv4 fields: assumed to be <code>in_addr</code> memory order</li></ul>
+</section>
+
+<!-- ============================ NEUVO ============================ -->
+<section class="device" id="neuvo">
+  <div class="devhead"><div><h2>Neuvo</h2><div class="sub">Ethernet · up to 4 amplifiers × 70 channels</div></div>
+    <div class="chips"><span class="chip">TCP 4567</span><span class="chip">mcast 234.0.0.1:5813</span><span class="chip">:5814 config</span></div></div>
+
+  <h3>Transports</h3>
+  <div class="tablebox"><table><thead><tr><th>Channel</th><th>Transport</th><th>Detail</th></tr></thead><tbody>
+    <tr><td>Control and data</td><td>TCP → 4567, <code>TCP_NODELAY</code></td><td>One connection carries commands and data. A second client is refused</td></tr>
+    <tr><td>Discovery</td><td>mcast 234.0.0.1:5813</td><td>Each unit sends a 168-byte record at least every 1.8 s</td></tr>
+    <tr><td>Network config</td><td>mcast 234.0.0.1:5814</td><td>Same 168-byte record as the beacon, sent from the PC with a command word. The device restarts after applying it</td></tr>
+    <tr><td>Firmware</td><td>FTP :21</td><td>A <code>.nfw</code> archive is unpacked and uploaded. Not implemented.</td></tr>
+  </tbody></table></div>
+
+  <h3>Framing</h3>
+  <div class="pkt" data-pkt='{"cap":"Every message, both directions","note":"","f":[[0,4,"type","u32",3],[4,4,"length","u32",2],[8,0,"payload…","",4]]}'></div>
+  <p>From host to device, <code>length</code> counts u32 payload words. From device to host, each message type has a fixed size, except compressed DATA, where <code>length</code> is a byte count.</p>
+
+  <div class="cols">
+  <div><h4>Commands (host → device), never acknowledged</h4>
+  <div class="tablebox"><table><thead><tr><th>Type</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td class="num">2</td><td>start/stop (fw ≤ 1.06 or ≥ 3.0)</td></tr>
+    <tr><td class="num">3</td><td>impedance mode</td></tr>
+    <tr><td class="num">4</td><td>calibration signal</td></tr>
+    <tr><td class="num">5</td><td>impedance LEDs: amplifier, threshold, m0 to m8</td></tr>
+    <tr><td class="num">6 / 7</td><td>photic enable / frequency and brightness</td></tr>
+    <tr><td class="num">8</td><td>request descriptions</td></tr>
+    <tr><td class="num">9</td><td>start at a given rate, 0 = stop (1.06 &lt; fw &lt; 3.0)</td></tr>
+    <tr><td class="num">12</td><td>time sync (host ms)</td></tr>
+  </tbody></table></div></div>
+  <div><h4>Messages (device → host)</h4>
+  <div class="tablebox"><table><thead><tr><th>Type</th><th>Content</th><th>Size</th></tr></thead><tbody>
+    <tr><td class="num">0</td><td>INFO: amps, V/bit, words and samples per packet, gain[4][70], offset[4][70]</td><td class="num">0x8D4</td></tr>
+    <tr><td class="num">1</td><td>DATA</td><td class="num">var</td></tr>
+    <tr><td class="num">8</td><td>DESCRIPTIONS: part and serial numbers, AC/DC gain</td><td class="num">0x170</td></tr>
+    <tr><td class="num">10</td><td>SHORT_INFO</td><td class="num">0x14</td></tr>
+    <tr><td class="num">11</td><td>AUX: oximeter, external DC, pressure and flow</td><td class="num">100</td></tr>
+    <tr><td class="num">12</td><td>TIME_SYNC reply</td><td class="num">0x10</td></tr>
+  </tbody></table></div></div>
+  </div>
+
+  <h3>Sample data</h3>
+  <p><b>Raw format (firmware &lt; 3.0).</b> int32 words ordered as <code>[amp][sample][72]</code>, where the 72 words are a counter, channels 0 to 69 and a status word. The status word holds the trigger in byte 0, the inverted digital inputs in byte 1 and the headbox button in byte 2.</p>
+  <p><b>Compressed format (firmware ≥ 3.0).</b> One <code>u32 counter</code> per packet. Then, for each amplifier and each of the 71 values: an <code>i32</code> first sample, followed by <code>i16 d</code> deltas, where <code>value = previous − d</code>. A delta of −32768 means a full <code>i32</code> follows.</p>
+  <p><b>Scaling.</b> <code>count = trunc((raw − offset) × gain)</code>. Volts per count are <code>0.29802 µV / DCGain</code>, consistent with a 24-bit ADC over 5 V. The master rate is always 10 kHz on firmware ≥ 3.0. A counter jump closes the connection.</p>
+
+  <h3>Session</h3>
+  <pre class="mermaid">
+sequenceDiagram
+  participant H as Host
+  participant N as Neuvo
+  N-->>H: beacon (mcast 234.0.0.1:5813)
+  H->>N: TCP connect :4567
+  N->>H: INFO (type 0) [I: sent unprompted]
+  H->>N: {8,1}[0] get descriptions
+  N->>H: DESCRIPTIONS (type 8)
+  H->>N: {9,1}[rate] or {2,1}[1]
+  N-->>H: DATA (type 1) + AUX (type 11)
+  H->>N: {9,1}[0] or {2,1}[0] stop
+  </pre>
+  <h4>Open questions</h4>
+  <ul class="open"><li>That the device sends INFO immediately after connect</li><li>Units for photic frequency and brightness, and the physical scaling of AUX DC, pressure and flow</li><li>Real values for samples per packet</li></ul>
+</section>
+
+<!-- ============================ SIESTA ============================ -->
+<section class="device" id="siesta">
+  <div class="devhead"><div><h2>Siesta / SynAmps Wireless</h2><div class="sub">802.11b WiFi · infra-red configuration</div></div>
+    <div class="chips"><span class="chip">UDP 5709 register</span><span class="chip">UDP host ports</span><span class="chip">IrDA COM</span></div></div>
+
+  <p>Siesta inverts the Grael pattern. The host opens four UDP sockets on ephemeral ports, then registers with the device, telling it which ports to send keepalives, replies and data to. The host must already know the device IP and serial number; there is no network discovery.</p>
+
+  <h3>Registration</h3>
+  <div class="pkt" data-pkt='{"cap":"rego → device:5709","note":"8 bytes","f":[[0,2,"serial","u16 LE",2],[2,2,"ka_port","u16 BE",6],[4,2,"ctl_port","u16 BE",6],[6,2,"data_port","u16 BE",6]]}'></div>
+  <p>The reply's first u16 (big-endian) is the device's control port. The host re-sends the rego every 5 s until the reply arrives.</p>
+
+  <h3>Control packets</h3>
+  <div class="pkt" data-pkt='{"cap":"Command / reply","note":"","f":[[0,2,"serial","u16",2],[2,2,"opcode","2-char",3],[4,0,"payload…","",4]]}'></div>
+  <div class="tablebox"><table><thead><tr><th>Op</th><th>Len</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td><code>GS</code></td><td class="num">4 / 20</td><td>Global status: read it, or write CONFIGFLAGS. The 20-byte block holds config flags, status flags (bit 3 ambulatory, bit 4 streaming, bit 8 study exists), and battery and temperature as raw value × float scale.</td></tr>
+    <tr><td><code>DI</code></td><td class="num">4</td><td>Disk info: bit 0 = flash card inserted</td></tr>
+    <tr><td><code>RM</code> / <code>WM</code></td><td class="num">4 / 264</td><td>Read or write the montage in chunks of up to 128 words</td></tr>
+    <tr><td><code>MF</code></td><td class="num">var</td><td>Montage functions: 1 applies a channel and calibration record or renames the unit, 3 reads device info</td></tr>
+    <tr><td><code>SR</code></td><td class="num">6</td><td>Data record flags: 0x10 radio stream, 0x08 record to flash. The reply is a <code>GS</code>.</td></tr>
+    <tr><td><code>HB</code></td><td class="num">4</td><td>Heartbeat, every 5 s, with no reply</td></tr>
+    <tr><td><code>DR</code></td><td class="num">6</td><td>Disable radio, sent when leaving the unit recording</td></tr>
+    <tr><td><code>CV</code> <code>IO</code> <code>CO</code></td><td class="num">8 / 10 / 8</td><td>Calibration voltage, impedance electrode mask, calibration signal on/off</td></tr>
+    <tr><td><code>TD</code> <code>TI</code> <code>ST</code></td><td class="num">var</td><td>Device clock, time sync, elapsed study time</td></tr>
+    <tr><td><code>UE</code></td><td class="num">var</td><td>Device → host user event, such as "Button Event"</td></tr>
+  </tbody></table></div>
+  <p>Commands are re-sent every 5 s until the matching reply arrives. A reply with the wrong opcode triggers an immediate re-send.</p>
+
+  <h3>Montage</h3>
+  <p>The device holds its own configuration as an array of up to 0xC00 u16 words. Each record is <code>u16 type, u16 byte length</code> followed by a body. Record types: 0x100 DeviceInfo, 0x102 ChannelInfo (input, kind, Q15 gain, delay, cal id, group), 0x103 GroupDef (rate, divisor), 0x105 Calibration (step table or polynomial), 0x10E EncodingFormat, 0xFFFF End. The host reads the montage before decoding any data, because it defines the interleave order and scaling.</p>
+
+  <h3>Sample stream</h3>
+  <div class="pkt" data-pkt='{"cap":"Data datagram","note":"514 bytes","f":[[0,512,"stream words","u16 × 256",1],[512,2,"seq","+1 / datagram",3]]}'></div>
+  <div class="pkt" data-pkt='{"cap":"Frame inside the word stream (one second)","note":"","f":[[0,2,"sync","0x005A",5],[2,4,"frame #","u32",3],[6,0,"N samples","int16, N = Σ rates",1]]}'></div>
+  <p>Samples are interleaved by the ratio of each channel's rate to the highest rate. A gap of 1 to 19 datagrams is zero-filled; a longer gap forces a full resync. Lost packets are never re-sent.</p>
+
+  <h3>Infra-red configuration link</h3>
+  <p>Network and WiFi settings are configured only over an infra-red serial link: COM1 to COM4, 115,200 baud, 8N1, through an Actisys-style dongle that is selected by pulsing RTS. Frames are <code>C0 ‹escaped body› C1</code>; the bytes 7D, C0 and C1 are escaped as <code>7D, b^0x20</code>. The FCS is CRC-16/X.25, and a valid frame leaves a residue of 0xF0B8. A frame header u16 gives the type (0 beacon, 1 command), and a poll bit lets the device pace the half-duplex link. Opcodes are two-character literals sent little-endian, so <code>'IP'</code> appears on the wire as the bytes <code>50 49</code> ("PI").</p>
+  <div class="tablebox"><table><thead><tr><th>Op</th><th>Content</th></tr></thead><tbody>
+    <tr><td><code>GS</code></td><td>option flags: auto-start flash recording, disable off switch, battery charger</td></tr>
+    <tr><td><code>IP</code></td><td>Siesta IP, destination IP (the PC running NetBeacon), gateway</td></tr>
+    <tr><td><code>WO</code></td><td>WLAN: ad-hoc/WEP/128-bit flags, power save, channel, TX power, WEP key, SSID</td></tr>
+    <tr><td><code>MA</code> <code>VS</code> <code>TD</code></td><td>MAC address, version string, date and time</td></tr>
+  </tbody></table></div>
+  <h4>Open questions</h4>
+  <ul class="open"><li>Keepalive payload, and bytes 2 to 7 of the rego reply</li><li>Physical units of FS(kind)/divisor, assumed to be volts</li><li>Impedance test frequency and the conversion to kΩ</li></ul>
+</section>
+
+<!-- ============================ E-SERIES ============================ -->
+<section class="device" id="eseries">
+  <div class="devhead"><div><h2>E-Series</h2><div class="sub">Ethernet multicast</div></div>
+    <div class="chips"><span class="chip">mcast 234.5.6.8 announce</span><span class="chip">mcast 234.5.6.7 cmd</span><span class="chip">mcast 234.6.x.y data</span><span class="chip">port 3456</span></div></div>
+  <p>All traffic is UDP multicast on port 3456, with TTL 1. There is no TCP, no unicast and no reply to any command. Each device is known by a 16-bit device number. Its data group is <code>234.6.(id&gt;&gt;8).(id&amp;0xFF)</code>.</p>
+
+  <div class="pkt" data-pkt='{"cap":"Command → 234.5.6.7:3456","note":"8 bytes, 50 ms pacing, gains sent twice","f":[[0,2,"device","u16",2],[2,2,"cmd","u16",3],[4,2,"p1","u16",4],[6,2,"p2","0xFFFF unused",4]]}'></div>
+  <div class="tablebox"><table><thead><tr><th>Cmd</th><th>p1 / p2</th><th>Meaning</th></tr></thead><tbody>
+    <tr><td class="num">1</td><td>1 or 0</td><td>impedance mode</td></tr>
+    <tr><td class="num">3</td><td>512</td><td>START, re-sent if 512 packets take more than 1.5 s</td></tr>
+    <tr><td class="num">4</td><td>hw input / <code>(range%5)&lt;&lt;8</code></td><td>SET_GAIN</td></tr>
+    <tr><td class="num">5</td><td>bank 0 or 1 / 16-bit mask</td><td>electrode LEDs</td></tr>
+    <tr><td class="num">6</td><td><code>512 // (2·Hz)</code></td><td>photic stimulator</td></tr>
+    <tr><td class="num">8</td><td>2 or 0</td><td>calibration signal</td></tr>
+  </tbody></table></div>
+
+  <div class="pkt" data-pkt='{"cap":"Sample packet → 234.6.hi.lo","note":"79 × u16, one per 512 Hz tick","f":[[0,2,"w0","device id (likely)",6],[2,2,"seq","u16",3],[4,148,"inputs","i16 × 74",1],[152,2,"w76","?",6],[154,2,"pulse/ox","bits",2],[156,2,"SpO2/event","bits",2]]}'></div>
+  <p>Value = count × gain from the range tables, for example 5e-7 V per count at 16 mV on channels 0 to 31. Gaps of fewer than 5 packets and under 100 ms are linearly interpolated; longer gaps are zero-filled. If packets resume after more than 500 ms of silence, the next 1024 packets are discarded. Impedance is <code>Z = (0.016/span)·(max−min)/2.5e-7</code> measured over 512 packets.</p>
+  <h4>Open questions</h4>
+  <ul class="open"><li>Announcement content beyond the device number, and its rate</li><li>No stop command exists. Whether the device stops streaming on its own is unknown</li><li>How the device number is assigned</li></ul>
+</section>
+
+<!-- ============================ NUAMPS ============================ -->
+<section class="device" id="nuamps">
+  <div class="devhead"><div><h2>NuAmps / ScanLT</h2><div class="sub">USB · 40 channels at 1 kHz</div></div>
+    <div class="chips"><span class="chip">USB 0B6E:1B8B</span><span class="chip">WinUSB</span><span class="chip">bulk IN/OUT</span></div></div>
+  <p>The device interface GUID is <code>{01526A39-CD51-4D92-A42F-0276B8511791}</code>. Interface 0 has exactly one bulk IN and one bulk OUT endpoint, and there are <b>no control transfers</b>: everything travels over bulk as small framed packets. NuAmps and ScanLT share a VID:PID and are told apart by a model word, 7181 or 7069.</p>
+  <div class="pkt" data-pkt='{"cap":"Frame, both directions","note":"len + 4 bytes","f":[[0,1,"AA","start",5],[1,1,"type","u8",3],[2,1,"len","u8",2],[3,0,"payload","len bytes",4],[3,1,"55","end",5]]}'></div>
+  <div class="tablebox"><table><thead><tr><th>Type</th><th>Payload</th><th>Use</th></tr></thead><tbody>
+    <tr><td><code>01</code></td><td><code>03</code>, then <code>04</code></td><td>rate code; 4 = 1000 Hz</td></tr>
+    <tr><td><code>0B</code></td><td><code>00</code></td><td>unknown</td></tr>
+    <tr><td><code>05</code></td><td><code>03</code> / <code>04</code></td><td>trigger channel on / off</td></tr>
+    <tr><td><code>0A</code></td><td><code>80 80</code> · <code>C9 8m</code> · <code>00 00</code></td><td>acquire · impedance current · test signal off</td></tr>
+    <tr><td><code>02</code> / <code>03</code></td><td>none</td><td>start / stop (then drain)</td></tr>
+    <tr><td><code>08</code></td><td>16 chars</td><td>headbox LCD text</td></tr>
+    <tr><td><code>0D</code></td><td>offset, count</td><td>read the 256-byte info block: model, serial, production date, calibration bitstream</td></tr>
+  </tbody></table></div>
+  <div class="pkt" data-pkt='{"cap":"Sample packet (type 04)","note":"122-byte payload, one per sample at 1 kHz","f":[[0,120,"40 channels","24-bit BE signed",1],[120,1,"status","SYNC1/2",2],[121,1,"counter","u8",3]]}'></div>
+  <p>In each 24-bit word, bit 0 marks the sample invalid, and <code>adc = word &gt;&gt; 2</code> gives the 22-bit ADC value. Correction is <code>round((adc − off) × gain)</code>, using a factory table read from the info block. One count is 0.06274 µV, so the full range is ±131.5 mV. Wire slots map to electrodes through a 40-entry table for each model. Trigger packets (type 06) carry an 8-bit stimulus code and a 4-bit response-pad value.</p>
+  <h4>Open questions</h4>
+  <ul class="open"><li>Concrete endpoint addresses, which <code>lsusb -v</code> would show</li><li>Purpose of command <code>0B</code> and the <code>01 03</code> prelude</li></ul>
+</section>
+
+<!-- ============================ SYNAMPS ============================ -->
+<section class="device" id="synamps">
+  <div class="devhead"><div><h2>SynAmps2 / SynAmps RT</h2><div class="sub">USB 2.0 · Cypress FX2 headboxes</div></div>
+    <div class="chips"><span class="chip">USB 0B6E:0006</span><span class="chip">0005 = needs firmware</span><span class="chip">EP 0x02 / 0x86</span><span class="chip">Cypress FX2</span></div></div>
+  <p>On Windows, with the vendor USB driver installed, headboxes are opened as <code>\\.\SynAmps-0..7</code> and driven through <code>DeviceIoControl</code>. A headbox enumerates first as <code>0B6E:0005</code>, an FX2 chip with no firmware, and the host downloads the 8051 firmware to it. It then re-enumerates as <code>0B6E:0006</code>, with bulk EP 0x02 OUT and 0x86 IN at 512 bytes. The USB strings "SYNAMPS2 HEADBOX" suggest one USB device per headbox.</p>
+  <div class="tablebox"><table><thead><tr><th>IOCTL</th><th>Purpose</th></tr></thead><tbody>
+    <tr><td class="num">0x222000</td><td>get pipe info (at least 4 pipes, otherwise "connected to USB1 port")</td></tr>
+    <tr><td class="num">0x22204E / 0x222051</td><td>bulk read pipe 3 / bulk write pipe 1</td></tr>
+    <tr><td class="num">0x222059</td><td>vendor request. <code>0xAA</code> reads the port byte; <code>0xA9</code> reads or writes the 0x52E-byte EEPROM (wIndex 0xBEEF)</td></tr>
+    <tr><td class="num">0x22208C…98</td><td>Compumedics stream ring: start (packets per transfer, ring size) / stop / read / available</td></tr>
+  </tbody></table></div>
+  <p><b>Commands.</b> Every command is a 512-byte bulk write whose byte 0 is the length. Control packets are <code>04 00 XX 00</code>: STOP=03, START=0A, load waveform=05, FIFO poll=0C. Setup is <code>06 0a 00 00 06 00</code>, a 100 ms wait, then a 58-byte packet with the rate code, slot range, status flag and a 20-byte electrode mask. There are also the impedance mask <code>16 04 …</code>, a 30 Hz tone, headbox LEDs <code>0c 05 …</code> and a test-waveform upload.</p>
+  <div class="pkt" data-pkt='{"cap":"Data point (per headbox)","note":"int32 LE words","f":[[0,4,"counter","+1 per point",3],[4,280,"70 slots","64 uni + 4 bip + 2 HL",1],[284,4,"status","optional",2]]}'></div>
+  <p><b>Scaling.</b> <code>counts = trunc((raw − offset) × gain)</code>, using calibration from EEPROM, then <code>µV = counts × 0.2980232 / headbox_gain</code>. The headbox gain is about 2010 for AC and 10 for DC. The amplifier runs at 10 kHz and the host decimates. A counter mismatch resets every headbox. Status bits 0 to 15 are the trigger and bits 16 to 23 the headbox keys.</p>
+  <h4>Firmware loading on Linux and macOS</h4>
+  <p>On Linux and macOS, the host uploads the firmware itself. The vendor firmware-loader file (<code>Syn2ldr.sys</code>, supplied by the user) contains two EZ-USB record arrays: the main image at file offset 0x980 (432 records) and a RAM loader at 0x2EB8 (59 records). The load order is: hold the 8051 in reset, write the loader, release, write the main image, hold, release. Each hold or release writes CPUCS through vendor request 0xA0 at both 0x7F92 and 0xE600. Copies taken straight from the installer may be filtered; the loader detects this and undoes it. The Python package reads the firmware from your own copy of the driver at run time and never stores it.</p>
+  <h4>Open questions</h4>
+  <ul class="open"><li>Whether a firmware load over libusb behaves like the Windows loader on real hardware</li><li>How AC mode is selected in hardware, since no setup byte depends on it</li><li>Several setup register bytes</li></ul>
+</section>
+
+<!-- ============================ PYTHON ============================ -->
+<section class="plain" id="python">
+  <h2>Python package</h2>
+  <p><code>pycompumedics/</code> uses only the standard library. pyusb and pyserial are optional extras for the USB and infra-red paths. Each device package follows the same layout: <code>constants</code>, <code>packets</code> (pure encode and decode), a transport, a stream parser, a <code>device</code> API, a <code>simulator</code> and a <code>cli</code>. The simulators speak each protocol on localhost, so every client can be tested without hardware. All 201 tests pass.</p>
+<pre class="code"><span class="c"># install and run the CLI</span>
+pip install -e pycompumedics            <span class="c"># add [usb] for NuAmps/SynAmps on Linux/macOS</span>
+compumedics grael scan
+compumedics grael stream 192.168.1.50 0x00123456 --rate 256 -c Fp1,C3,ECG,SpO2 -o night.csv
+compumedics neuvo scan
+compumedics eseries stream 17
+compumedics siesta status 10.0.0.20 4711
+compumedics synamps load-firmware --driver /path/to/Syn2ldr.sys
+compumedics nuamps info</pre>
+<pre class="code"><span class="c"># Grael: find the unit, configure it, stream</span>
+from compumedics.grael import scan, GraelDevice
+beacon = scan(timeout=10)[0]
+with GraelDevice.from_beacon(beacon) as dev:
+    print(dev.status())                       <span class="c"># fw/hw version, MAC, IP, flags, name</span>
+    dev.set_name("Bedroom 3")
+    for frame in dev.stream(rate=256, duration=30):
+        print(frame.seq, frame.value(0), frame.ints[0])   <span class="c"># Fp1 (V), SpO2 (%)</span>
+
+<span class="c"># Neuvo: one TCP connection</span>
+from compumedics.neuvo import NeuvoDevice
+dev = NeuvoDevice("192.168.1.60", revision=3.1)
+info = dev.connect()
+dev.start(rates=[1000])
+for sample in dev.samples(duration=5): ...
+
+<span class="c"># E-Series: multicast, identified by device number</span>
+from compumedics.eseries import ESeriesDevice
+dev = ESeriesDevice(17); dev.connect(); dev.start()
+for block in dev.stream(duration=5): ...
+
+<span class="c"># SynAmps over pyusb after loading the firmware</span>
+from compumedics.synamps import SynAmpsDevice
+dev = SynAmpsDevice.open(backend="usb")
+dev.configure(rate=1000); dev.start()
+for block in dev.stream(duration=5): print(block.column(0)[:5])</pre>
+  <div class="tablebox"><table><thead><tr><th>Package</th><th>Tests</th><th>Simulator covers</th></tr></thead><tbody>
+    <tr><td><code>compumedics.grael</code></td><td class="num">15</td><td>beacon, all control opcodes, retransmit, busy, TCP frames</td></tr>
+    <tr><td><code>compumedics.neuvo</code></td><td class="num">27</td><td>beacon, INFO and DESCRIPTIONS, raw and compressed DATA, AUX</td></tr>
+    <tr><td><code>compumedics.siesta</code></td><td class="num">54</td><td>rego, all opcodes, montage read/write, loss and duplicate injection; IR SIR framing and CRC (<code>ircfg</code>)</td></tr>
+    <tr><td><code>compumedics.eseries</code></td><td class="num">30</td><td>announcement, commands, 512 Hz stream, gaps; real multicast on loopback</td></tr>
+    <tr><td><code>compumedics.nuamps</code></td><td class="num">36</td><td>framing, info block and calibration, samples, triggers, impedance</td></tr>
+    <tr><td><code>compumedics.synamps</code></td><td class="num">39</td><td>IOCTL and pyusb semantics, setup packet byte for byte, firmware extraction</td></tr>
+  </tbody></table></div>
+</section>
+
+</main>
+</div>
+
+<script>
+(function(){
+  function el(t,c,txt){var e=document.createElement(t);if(c)e.className=c;if(txt!=null)e.textContent=txt;return e;}
+  document.querySelectorAll('.pkt[data-pkt]').forEach(function(box){
+    var spec; try{spec=JSON.parse(box.getAttribute('data-pkt'));}catch(e){return;}
+    var cap=el('div','cap',spec.cap); if(spec.note){cap.appendChild(el('span',null,spec.note));}
+    box.appendChild(cap);
+    var strip=el('div','strip'); strip.setAttribute('role','table'); strip.setAttribute('aria-label',spec.cap);
+    spec.f.forEach(function(f){
+      var off=f[0],size=f[1],name=f[2],type=f[3],k=f[4]||1;
+      var d=el('div','fld k'+k); d.setAttribute('role','cell');
+      var w=size===0?110:Math.max(64,Math.min(240,40+Math.sqrt(size)*22));
+      d.style.width=w+'px';
+      var o=size===0?('+0x'+off.toString(16)):('0x'+off.toString(16)+(size>1?'–0x'+(off+size-1).toString(16):''));
+      d.appendChild(el('div','off',o+(size?' · '+size+'B':'')));
+      d.appendChild(el('div','nm',name));
+      if(type)d.appendChild(el('div','ty',type));
+      strip.appendChild(d);
+    });
+    box.appendChild(strip);
+  });
+})();
+</script>

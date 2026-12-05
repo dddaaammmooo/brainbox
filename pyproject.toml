@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "brainbox"
+version = "0.1.0"
+description = "Vendor-agnostic physiological acquisition, PSG analysis, and Compumedics hardware drivers"
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+usb = ["pyusb>=1.2"]
+psg = ["numpy>=1.26", "scipy>=1.11"]
+serial = ["pyserial>=3.5"]
+lsl = ["pylsl>=1.16"]
+brainflow = ["brainflow>=5.10"]
+ble = ["bleak>=0.21"]
+test = ["pytest>=7", "numpy>=1.26", "scipy>=1.11"]
+
+[project.scripts]
+brainbox = "acquisition.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

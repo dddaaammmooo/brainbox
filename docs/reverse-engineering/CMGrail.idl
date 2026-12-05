@@ -1,0 +1,165 @@
+// Reconstructed from embedded TYPELIB resource (ID 1) of CMGrail.dll v9.0.1.0
+// SHA-256: e9917edb3b1cd8c33798b4ae760bd0022bcf3dfe076fe61eac0f24f0518c784a
+
+import "oaidl.idl";
+import "ocidl.idl";
+
+typedef struct STriggerResponse {
+    unsigned long dwTime;
+    long iValue;
+} STriggerResponse;
+
+[
+    object,
+    uuid(e3f454e4-8303-43e7-8192-d18af1594db5),
+    pointer_default(unique)
+]
+interface _ICMDevEvents : IUnknown {
+    HRESULT Notify([in] long nEvent, [in] long nParam);
+};
+
+[
+    object,
+    uuid(5bfcedd7-9b74-4ac7-a91d-ea7eabe6fe48),
+    dual,
+    nonextensible,
+    pointer_default(unique)
+]
+interface IDeviceChannel : IDispatch {
+    [propget, id(1)] HRESULT Type([out, retval] long* pVal);
+    [propput, id(1)] HRESULT Type([in] long newVal);
+    [propget, id(2)] HRESULT SampleRate([out, retval] long* pVal);
+    [propput, id(2)] HRESULT SampleRate([in] long newVal);
+    [propget, id(3)] HRESULT InputRange([out, retval] float* pVal);
+    [propput, id(3)] HRESULT InputRange([in] float newVal);
+    [propget, id(4)] HRESULT HPFilter([out, retval] float* pVal);
+    [propput, id(4)] HRESULT HPFilter([in] float newVal);
+    [propget, id(5)] HRESULT LPFilter([out, retval] float* pVal);
+    [propget, id(6)] HRESULT Attribute([in] BSTR bstrAttr, [out, retval] VARIANT* pVal);
+    [propput, id(6)] HRESULT Attribute([in] BSTR bstrAttr, [in] VARIANT newVal);
+    [propget, id(7)] HRESULT Upper([out, retval] float* pVal);
+    [propput, id(7)] HRESULT Upper([in] float newVal);
+    [propget, id(8)] HRESULT Lower([out, retval] float* pVal);
+    [propput, id(8)] HRESULT Lower([in] float newVal);
+    [propget, id(9)] HRESULT Calibration([out, retval] BSTR* pVal);
+    [propput, id(9)] HRESULT Calibration([in] BSTR newVal);
+    [propget, id(10)] HRESULT Name([out, retval] BSTR* pVal);
+    [propput, id(10)] HRESULT Name([in] BSTR newVal);
+    [propget, id(11)] HRESULT Steps([out, retval] long* pVal);
+    [propput, id(11)] HRESULT Steps([in] long newVal);
+    [propget, id(12)] HRESULT StepLabel([in] long nIndex, [out, retval] BSTR* pVal);
+    [propput, id(12)] HRESULT StepLabel([in] long nIndex, [in] BSTR newVal);
+    [propget, id(13)] HRESULT RawMode([out, retval] VARIANT_BOOL* pVal);
+    [propput, id(13)] HRESULT RawMode([in] VARIANT_BOOL newVal);
+    [propget, id(14)] HRESULT Unit([out, retval] BSTR* pVal);
+    [propput, id(14)] HRESULT Unit([in] BSTR newVal);
+};
+
+[
+    object,
+    uuid(1bd48253-2754-4ac6-96f5-48fa765b0d63),
+    dual,
+    nonextensible,
+    pointer_default(unique)
+]
+interface ICmpDevice : IDispatch {
+    [id(1)] HRESULT Connect([in] BSTR bstrConnectStr);
+    [propget, id(2)] HRESULT TotalChannels([out, retval] long* pVal);
+    [propget, id(3)] HRESULT Channel([in] long nIndex, [out, retval] IDeviceChannel** pVal);
+    [id(4)] HRESULT ReadData([out, retval] SAFEARRAY(float)* ppData);
+    [id(5)] HRESULT EnableData([in] VARIANT_BOOL bEnable);
+    [propget, id(6)] HRESULT BlocksPerSecond([out, retval] long* pVal);
+    [id(7)] HRESULT GetCapabilities([out, retval] BSTR* pbstrCaps);
+    [id(8)] HRESULT GetStatus([in] BSTR bstrAttr);
+    [id(9)] HRESULT SetCalChannel([in] long nID);
+    [id(10)] HRESULT GetCalValue([out, retval] float* pVal);
+    [id(11)] HRESULT ExecuteCommand([in] BSTR bstrCommand);
+    [id(12)] HRESULT EnableImpedance([in] long nEnable);
+    [id(13)] HRESULT ReadImpedance([out, retval] SAFEARRAY(float)* ppImp);
+    [propget, id(14)] HRESULT Attribute([in] BSTR bstrAttributeName, [out, retval] VARIANT* pVal);
+    [propput, id(14)] HRESULT Attribute([in] BSTR bstrAttributeName, [in] VARIANT* newVal);
+    [propget, id(15)] HRESULT Configuration([out, retval] BSTR* pVal);
+    [propput, id(15)] HRESULT Configuration([in] BSTR newVal);
+};
+
+[
+    object,
+    uuid(84387143-7e2c-4eb0-ae89-45b3afef3b9c),
+    dual,
+    nonextensible,
+    pointer_default(unique)
+]
+interface ICmpDeviceExtensions : IDispatch {
+    [id(1)] HRESULT ReadData([out] unsigned long* ArrivalTicks, [out, retval] SAFEARRAY(float)* ppData);
+    [id(2)] HRESULT ReadDataEx([out, retval] SAFEARRAY(float)* ppData);
+    [id(3)] HRESULT ReadEEGEvent(
+        [out] VARIANT_BOOL* pbHasEvent,
+        [out] long* plID,
+        [out] int* pnEventType,
+        [out] hyper* pllTime,
+        [out] hyper* pllDuration,
+        [out] VARIANT_BOOL* pbEnd,
+        [out] long* plOtherEndID,
+        [out] long* plEventCategoryID,
+        [out] VARIANT_BOOL* pbReadOnly,
+        [out] BSTR* pbstrText
+    );
+};
+
+[
+    object,
+    uuid(6c361dcd-4c8e-41ac-8359-87f6862071ae),
+    dual,
+    nonextensible,
+    pointer_default(unique)
+]
+interface ICMDevCustomCtrl : IDispatch {
+    [propget, id(1)] HRESULT Settings([out, retval] BSTR* pVal);
+    [propput, id(1)] HRESULT Settings([in] BSTR newVal);
+    [id(2)] HRESULT Close();
+};
+
+[
+    uuid(8c16359e-c5b0-47ea-a557-aed87837473f),
+    version(1.0),
+    helpstring("CMGrail 1.0 Type Library")
+]
+library CMGrailLib {
+    importlib("stdole2.tlb");
+
+    [uuid(8abe6329-b6df-4448-84b3-6ce7c647858f)]
+    dispinterface _DICMDevEvents {
+        properties:
+        methods:
+            [id(1)] HRESULT Notify([in] long nEvent, [in] long nParam);
+    };
+
+    [uuid(3f452639-ab53-4950-8db5-ee4c6148c6c2)]
+    dispinterface _ICMDevCustomCtrlEvents {
+        properties:
+        methods:
+            [id(1)] HRESULT SettingChanged([in] long nParam);
+    };
+
+    // ProgID: CMGrail.CmpDevice.1 / CMGrail.CmpDevice
+    [uuid(bcf88033-3c9f-41dd-a4af-cadcb639a9d3)]
+    coclass CmpDevice {
+        [default] interface ICmpDevice;
+        interface ICmpDeviceExtensions;
+        [default, source] dispinterface _DICMDevEvents;
+        [source] interface _ICMDevEvents;
+    };
+
+    // ProgID: CMGrail.Channel.1 / CMGrail.Channel
+    [uuid(c468778a-7245-489a-b721-c811c219e00f)]
+    coclass Channel {
+        [default] interface IDeviceChannel;
+    };
+
+    // ProgID: CMGrail.CMDevCustomCtrl.1 / CMGrail.CMDevCustomCtrl
+    [uuid(5c1a1c07-4ce3-4feb-af86-1166473dea25), control]
+    coclass CMDevCustomCtrl {
+        [default] interface ICMDevCustomCtrl;
+        [default, source] dispinterface _ICMDevCustomCtrlEvents;
+    };
+};

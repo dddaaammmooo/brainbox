@@ -36,8 +36,9 @@ from .events import (
 )
 from .html_report import export_report_html
 from .montages import build_standard_psg_montage
+from .recording import save_recording
 from .sleep import SleepStats, compute_sleep_stats, estimate_hypnogram_from_bands
-from .storage import export_epochs_csv, export_report_json, save_recording
+from .storage import export_epochs_csv, export_report_json
 
 __all__ = [
     "ArousalEvent",

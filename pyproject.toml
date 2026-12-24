@@ -1,25 +1,28 @@
 [build-system]
-requires = ["setuptools>=64"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "brainbox"
 version = "0.1.0"
 description = "Vendor-agnostic physiological acquisition, PSG analysis, and Compumedics hardware drivers"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.9"
-dependencies = []
+dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 usb = ["pyusb>=1.2"]
-psg = ["numpy>=1.26", "scipy>=1.11"]
+psg = []  # NumPy and SciPy are always installed now; kept so that older instructions still work
 serial = ["pyserial>=3.5"]
 lsl = ["pylsl>=1.16"]
 brainflow = ["brainflow>=5.10"]
 ble = ["bleak>=0.21"]
-test = ["pytest>=7", "numpy>=1.26", "scipy>=1.11"]
+test = ["pytest>=7", "pytest-cov>=5", "coverage[toml]>=7.2"]
 
 [project.scripts]
 brainbox = "acquisition.cli:main"
+compumedics = "acquisition.compumedics.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -27,3 +30,14 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+
+# "pytest --cov" measures line and branch coverage and fails below 100 %.
+[tool.coverage.run]
+branch = true
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+exclude_also = ['if __name__ == "__main__":']

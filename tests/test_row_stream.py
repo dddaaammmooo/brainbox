@@ -42,20 +42,14 @@ class FedDevice(RowStreamDevice):
         self._add_rows(*message)
 
 
-class SilentAboutLosses(FedDevice):
-    """The same device without any numbering."""
-
-    COUNTS_LOSSES = False  # its messages carry no numbers
-
-
 def ramp(first: int, count: int) -> list[list[float]]:
     """Return ``count`` rows; channel 0 counts up from ``first``, channel 1 holds the negative."""
     return [[n, -n] for n in range(first, first + count)]
 
 
-def acquiring(kind: type[FedDevice] = FedDevice, channels: tuple[int, ...] = (0, 1)) -> FedDevice:
+def acquiring(channels: tuple[int, ...] = (0, 1)) -> FedDevice:
     """Return a device that is acquiring some of its channels."""
-    device = kind()
+    device = FedDevice()
     device.connect()
     device.configure([ChannelConfig(i, f"Ch{i}", 100) for i in channels])
     device.start_acquisition()
@@ -110,7 +104,8 @@ def test_markers_stay_with_their_samples() -> None:
 
 def test_device_without_numbering_does_not_claim_that_nothing_was_lost() -> None:
     """The loss counts are absent instead of zero."""
-    device = acquiring(SilentAboutLosses)
+    device = acquiring()
+    device._counts_losses = False
     device.inbox.put((ramp(0, 4),))
     assert device.read_block().metadata == {}
 

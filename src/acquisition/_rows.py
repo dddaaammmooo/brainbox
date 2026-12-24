@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from abc import abstractmethod
 from collections.abc import Iterable, Sequence
-from typing import Any, ClassVar
+from typing import Any
 
 import numpy as np
 
@@ -21,11 +21,9 @@ class RowStreamDevice(BaseAcquisitionDevice):
 
     Subclasses implement :meth:`_receive_rows`, and :meth:`_apply_hardware_config` if there is anything to
     set. Channel IDs must be the column numbers of the rows. A driver whose rate is not fixed changes
-    ``_sample_rate`` and ``_samples_per_block`` while nothing is streaming.
+    ``_sample_rate`` and ``_samples_per_block`` while nothing is streaming, and one whose messages do not
+    show that samples were lost sets ``_counts_losses`` to ``False``, so that blocks carry no loss counts.
     """
-
-    #: Whether the device's messages show that samples were lost. If not, blocks carry no loss counts.
-    COUNTS_LOSSES: ClassVar[bool] = True
 
     def __init__(self, label: str, *, sample_rate: float, samples_per_block: int) -> None:
         """Store the block settings.
@@ -44,6 +42,7 @@ class RowStreamDevice(BaseAcquisitionDevice):
         self._label = label
         self._sample_rate = sample_rate
         self._samples_per_block = samples_per_block
+        self._counts_losses = True
         # Received but not delivered yet: one row for each sample, None for a lost one, and the events as
         # (position in _rows, value, label).
         self._rows: list[Any] = []
@@ -100,6 +99,6 @@ class RowStreamDevice(BaseAcquisitionDevice):
             {cfg.channel_id: matrix[:, cfg.channel_id] for cfg in self._configs},
             self._sample_rate,
             size,
-            dropped=sum(row is None for row in rows) if self.COUNTS_LOSSES else None,
+            dropped=sum(row is None for row in rows) if self._counts_losses else None,
             markers=markers,
         )

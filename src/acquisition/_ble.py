@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import asyncio
-import concurrent.futures
 import queue
-import threading
 import time
 from collections.abc import Coroutine
 from typing import Any
 
+from ._background import BackgroundLoop
 from .types import DeviceConnectionError, DeviceTimeoutError
 
 
@@ -34,9 +32,7 @@ class BleLink:
         self._errors: tuple[type[Exception], ...] = (OSError,)
         # None marks the point at which the connection was lost.
         self._arrived: queue.SimpleQueue[tuple[str, bytes] | None] = queue.SimpleQueue()
-        self._loop: asyncio.AbstractEventLoop | None = asyncio.new_event_loop()
-        self._thread = threading.Thread(target=self._loop.run_forever, name=f"{label} Bluetooth", daemon=True)
-        self._thread.start()
+        self._loop = BackgroundLoop(f"{label} Bluetooth")
 
     @classmethod
     def open(
@@ -65,7 +61,7 @@ class BleLink:
         try:
             link._run(link._connect(bleak, address, name_prefix, timeout_s), 2 * timeout_s)
         except BaseException:
-            link._stop_loop()
+            link._loop.stop()
             raise
         return link
 
@@ -162,7 +158,7 @@ class BleLink:
             try:
                 self._run(client.disconnect())
             finally:
-                self._stop_loop()
+                self._loop.stop()
 
     @property
     def _open_client(self) -> Any:
@@ -178,30 +174,9 @@ class BleLink:
             operation: Coroutine to run.
             timeout_s: Time in seconds that it is allowed to take, in addition to the usual margin.
         """
-        assert self._loop is not None
-        future = asyncio.run_coroutine_threadsafe(operation, self._loop)
         try:
-            future.result(timeout_s + self._MARGIN_S)
-        except (concurrent.futures.TimeoutError, asyncio.TimeoutError, TimeoutError) as exc:
-            future.cancel()
+            self._loop.run(operation, timeout_s + self._MARGIN_S)
+        except TimeoutError as exc:
             raise DeviceTimeoutError(f"{self._label}: no answer over Bluetooth") from exc
         except self._errors as exc:
             raise DeviceConnectionError(f"{self._label}: {exc}") from exc
-
-    def _stop_loop(self) -> None:
-        """End the event loop and its thread."""
-        loop, self._loop = self._loop, None
-        assert loop is not None
-        asyncio.run_coroutine_threadsafe(self._abandon_operations(), loop)
-        self._thread.join()
-        loop.close()
-
-    @staticmethod
-    async def _abandon_operations() -> None:
-        """Cancel what is still running, give it a second to clean up, and stop the event loop."""
-        unfinished = asyncio.all_tasks() - {asyncio.current_task()}
-        for task in unfinished:
-            task.cancel()
-        if unfinished:
-            await asyncio.wait(unfinished, timeout=1.0)
-        asyncio.get_running_loop().stop()

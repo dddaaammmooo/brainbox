@@ -3,7 +3,15 @@
 Implements the official OpenBCI 33-byte binary packet format and ASCII control
 command set (``b`` start, ``s`` stop, ``v`` soft-reset/version, ``z..Z`` ADS1299
 lead-off impedance) over either a USB serial port (via optional ``pyserial``)
-or a raw TCP socket (Wi-Fi Shield / serial-to-TCP bridge).
+or a raw TCP socket (serial-to-TCP bridge).
+
+With a Daisy module attached the board still sends 250 packets/s and increments
+the sample counter on every packet, but alternates the two ADS1299 chips: even
+counters carry Daisy channels 9-16 and odd counters carry board channels 1-8.
+Packets ``(2k, 2k + 1)`` therefore form one 16-channel sample at 125 Hz.
+
+The Wi-Fi Shield uses a different framing (both packets of a pair share one
+counter value, board first) and is not supported.
 """
 
 from __future__ import annotations
@@ -20,6 +28,7 @@ from ...types import (
     ChannelConfig,
     ChannelInfo,
     DeviceCapabilities,
+    DeviceConfigurationError,
     DeviceConnectionError,
     SampleBlock,
 )
@@ -126,6 +135,8 @@ class OpenBCICytonAdapter(BaseAcquisitionDevice):
         self._io: Any = None
         self._is_socket = False
         self._seq = 0
+        self._last_index: int | None = None
+        self._dropped_total = 0
 
         default_names = ["Fp1", "Fp2", "C3", "C4", "P7", "P8", "O1", "O2"] + [
             f"Daisy{i + 1}" for i in range(8)
@@ -218,6 +229,9 @@ class OpenBCICytonAdapter(BaseAcquisitionDevice):
 
     def _start_hardware_stream(self) -> None:
         """Send ASCII ``b`` to begin OpenBCI binary streaming."""
+        # The firmware restarts its sample counter at 0 on every ``b``.
+        self._last_index = None
+        self._dropped_total = 0
         self._write_cmd(b"b")
 
     def _stop_hardware_stream(self) -> None:
@@ -234,18 +248,69 @@ class OpenBCICytonAdapter(BaseAcquisitionDevice):
         for ch in range(1, min(9, self._n_channels + 1)):
             self._write_cmd(b"z" + str(ch).encode("ascii") + b"0" + flag + b"Z")
 
+    def _read_packet(self) -> tuple[int, np.ndarray]:
+        """Read the next validly framed packet as ``(sample_num, eeg_8ch_volts)``.
+
+        ``0xA0`` can also occur inside a payload, so when bytes were lost and the
+        stop byte does not line up, the search resumes one byte further on.
+        """
+        buf = b""
+        while True:
+            start = buf.find(OPENBCI_START_BYTE)
+            buf = buf[start:] if start >= 0 else b""
+            if len(buf) < OPENBCI_PACKET_SIZE:
+                buf += self._read_exact(OPENBCI_PACKET_SIZE - len(buf) if buf else 1)
+                continue
+            if 0xC0 <= buf[-1] <= 0xCF:
+                sample_num, eeg8, _ = decode_openbci_packet(buf)
+                return sample_num, eeg8
+            buf = buf[1:]
+
+    def _count_dropped(self, index: int, modulus: int) -> int:
+        """Return how many samples are missing between the previous sample and ``index``.
+
+        The counter wraps, so a loss of ``modulus`` or more consecutive samples
+        (about one second) is under-reported by a multiple of ``modulus``.
+        """
+        last, self._last_index = self._last_index, index
+        dropped = 0 if last is None else (index - last - 1) % modulus
+        self._dropped_total += dropped
+        return dropped
+
+    def _read_sample(self) -> tuple[np.ndarray, int]:
+        """Read one sample across all channels as ``(eeg_volts, samples_dropped_before_it)``."""
+        if not self._daisy:
+            sample_num, eeg8 = self._read_packet()
+            return eeg8, self._count_dropped(sample_num, 256)
+
+        daisy_num: int | None = None
+        daisy8 = np.empty(0)
+        while True:
+            sample_num, eeg8 = self._read_packet()
+            if sample_num % 2 == 0:
+                if sample_num == daisy_num and self._last_index is None:
+                    raise DeviceConfigurationError(
+                        "OpenBCI stream repeats each sample number (Wi-Fi Shield framing); "
+                        "Cyton+Daisy is only supported over the serial dongle protocol"
+                    )
+                daisy_num, daisy8 = sample_num, eeg8
+            elif daisy_num == sample_num - 1:
+                return np.concatenate((eeg8, daisy8)), self._count_dropped(sample_num // 2, 128)
+            # Otherwise half of the pair was lost; the next complete pair counts it as dropped.
+
     def _read_raw_block(self, timeout_s: float) -> SampleBlock:
-        """Read ``samples_per_block`` 33-byte packets and assemble a :class:`SampleBlock`."""
+        """Read ``samples_per_block`` samples and assemble a :class:`SampleBlock`.
+
+        Samples lost in transit are not filled in. ``metadata["dropped_samples"]``
+        counts those missing from this block's time span, and
+        ``metadata["dropped_samples_total"]`` those missing since streaming started.
+        """
         active = [c for c in self._configs if c.enabled]
         mat = np.zeros((self._n_channels, self._samples_per_block), dtype=np.float64)
+        dropped = 0
         for pt in range(self._samples_per_block):
-            # Resync to 0xA0 header byte
-            first = self._read_exact(1)
-            while first[0] != OPENBCI_START_BYTE:
-                first = self._read_exact(1)
-            pkt = first + self._read_exact(OPENBCI_PACKET_SIZE - 1)
-            _, eeg8, _ = decode_openbci_packet(pkt)
-            mat[:8, pt] = eeg8
+            mat[:, pt], missing = self._read_sample()
+            dropped += missing
         ch_data = {c.channel_id: mat[c.channel_id] for c in active if c.channel_id < self._n_channels}
         self._seq += 1
         return SampleBlock(
@@ -253,4 +318,5 @@ class OpenBCICytonAdapter(BaseAcquisitionDevice):
             timestamp_s=time.monotonic(),
             sample_rate=self._sample_rate,
             channels=ch_data,
+            metadata={"dropped_samples": dropped, "dropped_samples_total": self._dropped_total},
         )

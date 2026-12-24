@@ -8,14 +8,23 @@ or programmatically via :func:`register_driver`.
 from __future__ import annotations
 
 import importlib.metadata
+import inspect
 from dataclasses import dataclass
 from typing import Any, Callable
 
 from .interface import AcquisitionDevice
-from .types import DeviceNotFoundError
+from .types import DeviceConfigurationError, DeviceNotFoundError
 
+#: Anything that returns a device when called with the driver's options, usually the adapter class.
 DriverFactory = Callable[..., AcquisitionDevice]
+#: Entry-point groups that are searched for plugins.
 ENTRYPOINT_GROUPS: tuple[str, ...] = ("brainbox.drivers", "compumedics.drivers")
+#: Options that mean the same for every driver, with the parameter names some constructors use instead.
+OPTION_ALIASES: dict[str, tuple[str, ...]] = {
+    "host": ("tcp_host", "ip_address"),
+    "port": ("tcp_port", "ip_port", "control_port", "register_port"),
+    "timeout_s": ("timeout",),
+}
 
 
 @dataclass(frozen=True)
@@ -35,6 +44,72 @@ class DriverRegistration:
     model: str
     factory: DriverFactory
     description: str = ""
+
+
+class _PluginFactory:
+    """Driver factory that imports its plugin only when a device is created.
+
+    Listing drivers therefore stays fast, and a plugin that cannot be imported harms no other driver.
+    """
+
+    def __init__(self, key: str, entry_point: Any) -> None:
+        """Remember where the driver is.
+
+        Args:
+            key: Driver key for error messages.
+            entry_point: ``importlib.metadata.EntryPoint`` of the plugin.
+        """
+        self._key = key
+        self._entry_point = entry_point
+
+    def load(self) -> DriverFactory:
+        """Import the plugin and return its own factory.
+
+        Raises:
+            DeviceNotFoundError: If the import fails.
+        """
+        try:
+            factory: DriverFactory = self._entry_point.load()
+        except Exception as exc:
+            raise DeviceNotFoundError(
+                f"Driver '{self._key}' cannot be loaded from {self._entry_point.value}: {exc}"
+            ) from exc
+        return factory
+
+    def __call__(self, **options: Any) -> AcquisitionDevice:
+        """Import the plugin and create a device with ``options``."""
+        return self.load()(**options)
+
+
+def _match_options(key: str, factory: DriverFactory, options: dict[str, Any]) -> dict[str, Any]:
+    """Translate the names in :data:`OPTION_ALIASES` to those of the driver.
+
+    Args:
+        key: Driver key for error messages.
+        factory: Factory that will be called with the result.
+        options: Options as given by the user.
+
+    Raises:
+        DeviceConfigurationError: If the driver does not have one of the options.
+    """
+    try:
+        parameters = inspect.signature(factory).parameters
+    except (TypeError, ValueError):
+        return options  # some callables written in C do not tell
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+        return options
+    matched: dict[str, Any] = {}
+    for name, value in options.items():
+        candidates = [n for n in (name, *OPTION_ALIASES.get(name, ())) if n in parameters]
+        if not candidates:
+            accepted = ", ".join(parameters) or "none"
+            raise DeviceConfigurationError(f"Driver '{key}' has no option '{name}'. Its options: {accepted}")
+        if candidates[0] in matched:
+            raise DeviceConfigurationError(
+                f"Driver '{key}': '{name}' and '{candidates[0]}' are the same option"
+            )
+        matched[candidates[0]] = value
+    return matched
 
 
 class DeviceRegistry:
@@ -81,7 +156,10 @@ class DeviceRegistry:
         self._drivers.pop(key.strip().lower(), None)
 
     def load_entry_points(self) -> None:
-        """Discover external vendor drivers installed via Python entry points."""
+        """Discover external vendor drivers installed via Python entry points.
+
+        The plugins are not imported yet. A key that is already registered is left alone.
+        """
         if self._entrypoints_loaded:
             return
         self._entrypoints_loaded = True
@@ -94,11 +172,10 @@ class DeviceRegistry:
                 key = ep.name.strip().lower()
                 if key in self._drivers:
                     continue
-                factory = ep.load()
                 vendor, _, model = key.partition("/")
                 self.register(
                     key,
-                    factory,
+                    _PluginFactory(key, ep),
                     vendor=vendor or "external",
                     model=model or key,
                     description=f"Entry-point driver ({ep.value})",
@@ -120,17 +197,27 @@ class DeviceRegistry:
         norm = key.strip().lower()
         if norm not in self._drivers:
             available = ", ".join(sorted(self._drivers)) or "(none)"
-            raise DeviceNotFoundError(
-                f"Unknown hardware driver '{key}'. Available drivers: {available}"
-            )
+            raise DeviceNotFoundError(f"Unknown hardware driver '{key}'. Available drivers: {available}")
         return self._drivers[norm]
 
     def create(self, key: str, **kwargs: Any) -> AcquisitionDevice:
-        """Instantiate an :class:`AcquisitionDevice` for ``key`` with ``kwargs``."""
+        """Instantiate an :class:`AcquisitionDevice` for ``key`` with ``kwargs``.
+
+        Args:
+            key: Driver key, not case-sensitive.
+            **kwargs: Options of the driver. The names in :data:`OPTION_ALIASES` work for every driver that
+                has such an option, whatever its constructor calls it.
+
+        Raises:
+            DeviceNotFoundError: If ``key`` is not registered or its plugin cannot be imported.
+            DeviceConfigurationError: If the driver does not have one of the options.
+        """
         reg = self.get(key)
-        return reg.factory(**kwargs)
+        factory = reg.factory.load() if isinstance(reg.factory, _PluginFactory) else reg.factory
+        return factory(**_match_options(reg.key, factory, kwargs))
 
 
+#: Registry behind the functions below. It holds the built-in drivers and all installed plugins.
 default_registry = DeviceRegistry()
 
 
@@ -143,7 +230,16 @@ def register_driver(
     description: str = "",
     replace: bool = True,
 ) -> None:
-    """Register a driver factory in the global :data:`default_registry`."""
+    """Register a driver factory in the global :data:`default_registry`.
+
+    Args:
+        key: Lookup key, conventionally ``"<vendor>/<model>"``.
+        factory: Callable producing an :class:`AcquisitionDevice`.
+        vendor: Manufacturer name.
+        model: Hardware model name.
+        description: Optional human-readable description.
+        replace: When ``False``, raises :class:`ValueError` if ``key`` exists.
+    """
     default_registry.register(
         key, factory, vendor=vendor, model=model, description=description, replace=replace
     )
@@ -160,5 +256,14 @@ def list_drivers() -> list[DriverRegistration]:
 
 
 def create_device(key: str, **kwargs: Any) -> AcquisitionDevice:
-    """Instantiate an :class:`AcquisitionDevice` from the global :data:`default_registry`."""
+    """Instantiate an :class:`AcquisitionDevice` from the global :data:`default_registry`.
+
+    Args:
+        key: Driver key, not case-sensitive.
+        **kwargs: Options of the driver, as for :meth:`DeviceRegistry.create`.
+
+    Raises:
+        DeviceNotFoundError: If ``key`` is not registered or its plugin cannot be imported.
+        DeviceConfigurationError: If the driver does not have one of the options.
+    """
     return default_registry.create(key, **kwargs)

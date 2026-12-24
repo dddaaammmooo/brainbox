@@ -25,6 +25,7 @@ from .registry import (
     unregister_driver,
 )
 from .types import (
+    CHANNEL_KINDS,
     AcquisitionError,
     BodyPosition,
     ChannelConfig,
@@ -33,6 +34,7 @@ from .types import (
     DeviceConfigurationError,
     DeviceConnectionError,
     DeviceNotFoundError,
+    DeviceStateError,
     DeviceTimeoutError,
     OximeterStatus,
     SampleBlock,
@@ -47,6 +49,7 @@ __all__ = [
     "BaseAcquisitionDevice",
     "BlockFilter",
     "BodyPosition",
+    "CHANNEL_KINDS",
     "CalibrationTransform",
     "ChannelConfig",
     "ChannelInfo",
@@ -55,6 +58,7 @@ __all__ = [
     "DeviceConnectionError",
     "DeviceNotFoundError",
     "DeviceRegistry",
+    "DeviceStateError",
     "DeviceTimeoutError",
     "DriverFactory",
     "DriverRegistration",

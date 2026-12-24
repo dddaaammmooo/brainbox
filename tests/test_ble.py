@@ -27,8 +27,15 @@ def device(monkeypatch: pytest.MonkeyPatch) -> FakePeripheral:
     """Return a device that is within range together with another one."""
     device = FakePeripheral()
     install(monkeypatch, FakePeripheral("Other", "AA:AA:AA:AA:AA:AA"), device)
-    monkeypatch.setattr(BleLink, "_MARGIN_S", 0.2)
     return device
+
+
+def wait_for_arrivals(link: BleLink, count: int) -> None:
+    """Wait until the background thread has received some notifications."""
+    deadline = soon()
+    while link._arrived.qsize() < count:
+        assert time.monotonic() < deadline
+        time.sleep(0.001)
 
 
 def test_notifications_arrive_in_order_with_their_characteristic(device: FakePeripheral) -> None:
@@ -79,7 +86,7 @@ def test_read_times_out_without_losing_anything(device: FakePeripheral) -> None:
         link.read(began + 0.1)
     assert 0.09 < time.monotonic() - began < 1.0
     device.notify(DATA, b"late")
-    time.sleep(0.05)
+    wait_for_arrivals(link, 1)
     assert link.read(0.0) == (DATA.lower(), b"late")
     with pytest.raises(DeviceTimeoutError):
         link.read(0.0)
@@ -92,7 +99,7 @@ def test_discard_drops_only_what_has_arrived(device: FakePeripheral) -> None:
     link.subscribe(DATA)
     for _ in range(4):
         device.notify(DATA, b"old")
-    time.sleep(0.05)
+    wait_for_arrivals(link, 4)
     assert link.discard_input() == 4
     device.notify(DATA, b"new")
     assert link.read(soon())[1] == b"new"
@@ -153,15 +160,15 @@ def test_errors_of_the_bluetooth_stack_are_connection_errors(
 
 
 def test_device_that_does_not_answer_is_a_timeout(
-    device: FakePeripheral, caplog: pytest.LogCaptureFixture
+    device: FakePeripheral, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Neither connecting nor closing can hang, and the abandoned operations are cleaned up."""
     threads = threading.active_count()
+    link = BleLink.open("Test", name_prefix="Test")
+    monkeypatch.setattr(BleLink, "_MARGIN_S", 0.2)
     device.failures["connect"] = None
     with pytest.raises(DeviceTimeoutError, match="Test"):
         BleLink.open("Test", name_prefix="Test", timeout_s=0.05)
-    del device.failures["connect"]
-    link = BleLink.open("Test", name_prefix="Test", timeout_s=0.05)
     device.failures["disconnect"] = None
     with pytest.raises(DeviceTimeoutError):
         link.close()

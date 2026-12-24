@@ -107,6 +107,59 @@ class SequenceCounter:
         return lost
 
 
+class TimedSequenceCounter:
+    """Counts lost samples from a short sequence number together with the device's own clock.
+
+    A number that starts again every second cannot tell how many whole seconds are missing, and a clock is
+    often not exact enough to tell single samples apart. Together they show the exact place of every sample.
+    The clock may be wrong by almost half a turn of the counter, and a sample may be late by as much.
+    """
+
+    def __init__(self, modulus: int, sample_rate: float, max_gap_s: float = 60.0) -> None:
+        """Create a counter that has seen no samples yet.
+
+        Args:
+            modulus: Number of distinct sequence numbers before they repeat.
+            sample_rate: Rate of the samples in Hz.
+            max_gap_s: Largest believable loss in seconds. A larger jump of the clock means that it was
+                set; then the sequence numbers alone decide.
+        """
+        self._modulus = modulus
+        self._rate = sample_rate
+        self._max_step = round(max_gap_s * sample_rate)
+        self._last: tuple[int, float] | None = None
+
+    def reset(self) -> None:
+        """Forget the previous stream, so that any sample may come next."""
+        self._last = None
+
+    def advance(self, number: int, time_s: float) -> int | None:
+        """Register the next received sample.
+
+        Args:
+            number: Its sequence number.
+            time_s: Its time in seconds on the device's clock.
+
+        Returns:
+            How many samples were lost directly before it. ``None`` if it repeats the last sample or belongs
+            before it, as can happen in networks; leave it out then.
+        """
+        if self._last is None:
+            self._last = (number, time_s)
+            return 0
+        last_number, last_time_s = self._last
+        turn = (number - last_number) % self._modulus
+        elapsed = (time_s - last_time_s) * self._rate
+        step = turn + self._modulus * round((elapsed - turn) / self._modulus)
+        if -self._modulus / 2 < step <= 0:
+            return None
+        if not 0 < step <= self._max_step:
+            logger.warning("The device's clock jumped by %.1f s", time_s - last_time_s)
+            step = turn or self._modulus
+        self._last = (number, time_s)
+        return step - 1
+
+
 class TriggerEdgeDetector:
     """Finds the moments at which a sampled trigger input changes to a new code."""
 

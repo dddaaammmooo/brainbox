@@ -105,13 +105,14 @@ class BleLink:
             self._open_client.start_notify(uuid, lambda _sender, data: self._arrived.put((uuid, bytes(data))))
         )
 
-    def write(self, characteristic: str, data: bytes, *, response: bool = False) -> None:
+    def write(self, characteristic: str, data: bytes, *, response: bool | None = False) -> None:
         """Write to a characteristic.
 
         Args:
             characteristic: UUID.
             data: Bytes to write.
-            response: Whether the device has to confirm that it received them.
+            response: Whether the device has to confirm that it received them. ``None`` asks for it if the
+                characteristic allows that.
 
         Raises:
             DeviceConnectionError: If the link is closed or lost, or the device refuses.

@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from acquisition._stream import RateReducer, SampleClock, SequenceCounter, TriggerEdgeDetector
+from acquisition._stream import (
+    RateReducer,
+    SampleClock,
+    SequenceCounter,
+    TimedSequenceCounter,
+    TriggerEdgeDetector,
+)
 
 # --- SampleClock -------------------------------------------------------------
 
@@ -112,6 +118,78 @@ def test_counter_reset_accepts_any_number() -> None:
     counter.advance(10)
     counter.reset()
     assert counter.advance(200) == 0
+
+
+# --- TimedSequenceCounter ----------------------------------------------------------
+
+
+def timed(samples: Any, clock_error_s: float = 0.0, modulus: int = 128) -> list[int | None]:
+    """Return what a counter reports for samples at 128 Hz.
+
+    Args:
+        samples: Position of each received sample in the device's stream.
+        clock_error_s: Size of the error of the device's times, alternately early and late.
+        modulus: Number of distinct sequence numbers.
+    """
+    counter = TimedSequenceCounter(modulus, 128.0)
+    return [
+        counter.advance(n % modulus, 1.7e9 + n / 128.0 + (clock_error_s if i % 2 else -clock_error_s))
+        for i, n in enumerate(samples)
+    ]
+
+
+@pytest.mark.parametrize("clock_error_s", [0.0, 0.2])
+def test_losses_of_any_length_are_counted_exactly(clock_error_s: float) -> None:
+    """The time tells the whole turns of the counter and the number the rest, even with a jittery clock."""
+    received = [300, 301, 302, 304, 431, 432, 560, 561, 561 + 128, 561 + 128 * 11 + 5]
+    lost = [0, 0, 0, 1, 126, 0, 127, 0, 127, 128 * 10 + 4]
+    assert timed(received, clock_error_s) == lost
+
+
+def test_repeated_and_late_samples_are_recognized() -> None:
+    """They are reported as such and do not disturb the count that follows."""
+    assert timed([10, 11, 11, 12, 14, 13, 15, 14]) == [0, 0, None, 0, 1, None, 0, None]
+
+
+def test_sample_can_be_late_by_less_than_half_a_turn() -> None:
+    """From there on, a clock that was set back explains it better."""
+    assert timed([200, 200 - 63]) == [0, None]
+    assert timed([200, 200 - 64]) == [0, 63]
+
+
+@pytest.mark.parametrize("jump_s", [-7200.0, -1.0, 61.0, 7200.0])
+def test_clock_that_is_set_is_no_loss(jump_s: float, caplog: pytest.LogCaptureFixture) -> None:
+    """Beyond a believable gap, or backwards, the numbers alone decide, and the event is logged."""
+    counter = TimedSequenceCounter(128, 128.0)
+    assert counter.advance(5, 1000.0) == 0
+    assert counter.advance(8, 1000.0 + 3 / 128 + jump_s) == 2
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert f"jumped by {jump_s} s" in caplog.text
+    assert counter.advance(9, 1000.0 + 4 / 128 + jump_s) == 0
+    assert len(caplog.records) == 1
+
+
+def test_longest_believable_gap_is_counted() -> None:
+    """The limit itself still counts as a loss."""
+    counter = TimedSequenceCounter(128, 128.0)
+    counter.advance(0, 0.0)
+    assert counter.advance(0, 60.0) == 60 * 128 - 1
+
+
+def test_believable_gap_can_be_chosen() -> None:
+    """What counts as a loss depends on the connection."""
+    counter = TimedSequenceCounter(128, 128.0, max_gap_s=2.0)
+    counter.advance(0, 0.0)
+    assert counter.advance(0, 3.0) == 127
+    assert counter.advance(0, 5.0) == 255
+
+
+def test_timed_counter_starts_afresh_after_a_reset() -> None:
+    """The first sample after a restart has no predecessor."""
+    counter = TimedSequenceCounter(128, 128.0)
+    counter.advance(3, 100.0)
+    counter.reset()
+    assert counter.advance(77, 50.0) == 0
 
 
 # --- TriggerEdgeDetector ---------------------------------------------------------

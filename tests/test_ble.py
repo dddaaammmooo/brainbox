@@ -62,6 +62,14 @@ def test_commands_reach_the_device(device: FakePeripheral) -> None:
     link.close()
 
 
+def test_confirmation_can_be_left_to_the_characteristic(device: FakePeripheral) -> None:
+    """``None`` is passed on, which makes bleak use what the characteristic supports."""
+    link = BleLink.open("Test", name_prefix="Test")
+    link.write(COMMAND, b"go", response=None)
+    assert device.writes == [(COMMAND, b"go", None)]
+    link.close()
+
+
 def test_read_times_out_without_losing_anything(device: FakePeripheral) -> None:
     """A silent device costs no more than the time allowed, also if the deadline has passed."""
     link = BleLink.open("Test", name_prefix="Test")

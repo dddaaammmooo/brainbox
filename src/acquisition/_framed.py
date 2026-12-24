@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from abc import abstractmethod
 from typing import Any, ClassVar
 
@@ -10,12 +9,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._io import ByteStream
+from ._rows import RowStreamDevice
 from ._stream import SequenceCounter
-from .interface import BaseAcquisitionDevice
-from .types import ChannelConfig, DeviceConfigurationError, SampleBlock
 
 
-class FramedStreamDevice(BaseAcquisitionDevice):
+class FramedStreamDevice(RowStreamDevice):
     """Base class for devices that send fixed-size binary frames over a serial port or a TCP bridge.
 
     It opens the link, finds the frame boundaries again after bytes were lost, counts lost frames and
@@ -59,12 +57,7 @@ class FramedStreamDevice(BaseAcquisitionDevice):
         Raises:
             DeviceConfigurationError: If ``samples_per_block`` or ``sample_rate`` is not positive.
         """
-        super().__init__()
-        if samples_per_block < 1 or sample_rate <= 0:
-            raise DeviceConfigurationError(f"{label}: samples_per_block and sample_rate must be positive")
-        self._label = label
-        self._sample_rate = sample_rate
-        self._samples_per_block = samples_per_block
+        super().__init__(label, sample_rate=sample_rate, samples_per_block=samples_per_block)
         self._endpoint: dict[str, Any] = {
             "serial_port": serial_port,
             "baudrate": baudrate,
@@ -76,7 +69,6 @@ class FramedStreamDevice(BaseAcquisitionDevice):
         self._link: ByteStream | None = None
         # A gap of more than a minute in a wide counter means that the device restarted.
         self._counter = SequenceCounter(self.COUNTER_MODULUS, max_gap=int(60 * sample_rate))
-        self._rows: list[NDArray[np.float64] | None] = []
 
     @property
     def _stream(self) -> ByteStream:
@@ -95,13 +87,10 @@ class FramedStreamDevice(BaseAcquisitionDevice):
         if link is not None:
             link.close()
 
-    def _apply_hardware_config(self, channels: list[ChannelConfig]) -> None:
-        """Do nothing, because most of these devices have fixed settings."""
-
     def _start_hardware_stream(self) -> None:
         """Discard everything received before now; extend this to also send a start command."""
+        super()._start_hardware_stream()
         self._counter.reset()
-        self._rows.clear()
         self._stream.discard_input()
 
     @abstractmethod
@@ -127,20 +116,7 @@ class FramedStreamDevice(BaseAcquisitionDevice):
         """
         return self._decode_row(self._stream.read_frame(self.FRAME_SIZE, self._is_frame, deadline))
 
-    def _read_raw_block(self, timeout_s: float) -> SampleBlock:
-        """Read ``samples_per_block`` samples, with ``NaN`` in the place of lost ones."""
-        deadline = time.monotonic() + timeout_s
-        while len(self._rows) < self._samples_per_block:
-            number, row = self._read_row(deadline)
-            self._rows.extend([None] * self._counter.advance(number))
-            self._rows.append(row)
-        rows = self._rows[: self._samples_per_block]
-        del self._rows[: self._samples_per_block]
-        filler = np.full(len(self.capabilities.channels), np.nan)
-        matrix = np.stack([filler if row is None else row for row in rows])
-        return self._make_block(
-            {cfg.channel_id: matrix[:, cfg.channel_id] for cfg in self._configs},
-            self._sample_rate,
-            len(rows),
-            dropped=sum(row is None for row in rows),
-        )
+    def _receive_rows(self, deadline: float) -> None:
+        """Read one sample and count the frames that were lost before it."""
+        number, row = self._read_row(deadline)
+        self._add_rows([row], lost=self._counter.advance(number))

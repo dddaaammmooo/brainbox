@@ -502,6 +502,14 @@ def test_trigger_events_have_sample_positions_and_times(running: ScriptedDevice)
     assert second.triggers == []
 
 
+def test_simultaneous_events_keep_the_order_of_the_device(running: ScriptedDevice) -> None:
+    """Neither the value nor the label changes the order in which markers were set."""
+    markers = [(3, 9, "last sample"), (1, 5, "stimulus"), (1, 0, "eyes: closed"), (1, 5, "answer")]
+    running.block_options = [{"markers": markers}]
+    labels = [event.label for event in running.read_block().triggers]
+    assert labels == ["stimulus", "eyes: closed", "answer", "last sample"]
+
+
 def test_trigger_line_that_rests_at_a_code_is_no_event_in_any_acquisition(running: ScriptedDevice) -> None:
     """The first sample of every acquisition sets the resting level anew."""
     running.block_options = [{"trigger_codes": [0] * 16}, {"trigger_codes": [255] * 16}]

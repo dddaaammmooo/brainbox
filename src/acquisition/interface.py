@@ -722,7 +722,7 @@ class BaseAcquisitionDevice(AcquisitionDevice):
             patient_button=patient_button,
             triggers=[
                 TriggerEvent(round((start_s + index / sample_rate) * 1000), value, label, index)
-                for index, value, label in sorted(events)
+                for index, value, label in sorted(events, key=lambda event: event[0])
             ],
             metadata=details,
         )

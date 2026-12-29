@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from typing import Any
 
@@ -17,9 +18,17 @@ from ...types import (
 BLOCKS_PER_SECOND: int = 16
 
 
+def _kind(channel: int, group: str) -> str:
+    """Return the signal category of a channel from its number and its group in the vendor's table."""
+    if channel < 44:
+        return "eeg" if channel < 32 else "bipolar"
+    return {"Oximeter": "oximetry", "Pressure": "respiratory"}.get(group, "dc")
+
+
 def _build_eseries_capabilities(device_id: int) -> DeviceCapabilities:
     """Construct a :class:`DeviceCapabilities` descriptor from E-Series channel metadata."""
     from acquisition.compumedics.eseries.constants import CHANNELS as ESERIES_CHANNELS
+    from acquisition.compumedics.eseries.constants import IMPEDANCE_CHANNELS
 
     ch_map: dict[int, ChannelInfo] = {}
     if isinstance(ESERIES_CHANNELS, dict):
@@ -30,10 +39,10 @@ def _build_eseries_capabilities(device_id: int) -> DeviceCapabilities:
         ch_map[cid] = ChannelInfo(
             id=cid,
             name=ch.name,
-            kind=getattr(ch, "kind", "eeg"),
+            kind=_kind(cid, ch.group),
             unit=getattr(ch, "unit", "V"),
             supported_rates=tuple(getattr(ch, "rates", (256,))),
-            supports_impedance=(cid < 44),
+            supports_impedance=cid < IMPEDANCE_CHANNELS,
         )
     return DeviceCapabilities(
         vendor="Compumedics",
@@ -64,7 +73,7 @@ class ESeriesAdapter(BaseAcquisitionDevice):
         """Return the E-Series :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Join E-Series multicast announcement/data groups and send START."""
         from acquisition.compumedics.eseries.device import ESeriesDevice
 
@@ -73,10 +82,9 @@ class ESeriesAdapter(BaseAcquisitionDevice):
             dev.connect(timeout=self._timeout)
             self._device = dev
         except Exception as exc:
-            self.disconnect()
             raise DeviceConnectionError(f"Failed to connect to E-Series {self._device_id}: {exc}") from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Stop streaming and close E-Series multicast sockets."""
         self._stream_iter = None
         if self._device is not None:
@@ -113,6 +121,13 @@ class ESeriesAdapter(BaseAcquisitionDevice):
         if self._device is None:
             raise DeviceConnectionError("E-Series device is not connected")
         self._device.impedance_mode(enable)
+
+    def _measure_hardware_impedance(self, num_blocks: int, tone_hz: float) -> dict[int, float]:
+        """Use the method of the amplifier; its negative codes stand for channels without a value."""
+        if self._device is None:
+            raise DeviceConnectionError("E-Series device is not connected")
+        rate = max((c.sample_rate for c in self._configs), default=256)
+        return {i: z if z >= 0 else math.nan for i, z in enumerate(self._device.measure_impedance(rate=rate))}
 
     def _read_raw_block(self, timeout_s: float) -> SampleBlock:
         """Read one E-Series sample dict and wrap it as a :class:`SampleBlock`."""

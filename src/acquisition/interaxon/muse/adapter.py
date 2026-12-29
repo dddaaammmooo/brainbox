@@ -71,7 +71,6 @@ class MuseAdapter(BaseAcquisitionDevice):
         super().__init__()
         self._address = address
         self._packet_source = packet_source
-        self._connected = False
         self._seq = 0
         names = ("TP9", "AF7", "AF8", "TP10")
         self._caps = DeviceCapabilities(
@@ -89,7 +88,7 @@ class MuseAdapter(BaseAcquisitionDevice):
         """Return Muse :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Verify BLE backend or injectable packet source is available."""
         if self._packet_source is None:
             try:
@@ -98,13 +97,10 @@ class MuseAdapter(BaseAcquisitionDevice):
                 raise DeviceConnectionError(
                     "bleak is required for live Muse BLE connections (pip install bleak)"
                 ) from exc
-        self._connected = True
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Disconnect from the Muse headset."""
-        self.stop_acquisition()
-        self._connected = False
 
     def _apply_hardware_config(self, channels: list[ChannelConfig]) -> None:
         """Muse streams at a fixed 256 Hz across its 4 EEG electrodes."""

@@ -41,7 +41,7 @@ class SynAmpsAdapter(BaseAcquisitionDevice):
                     "eeg",
                     "V",
                     tuple(SAMPLE_RATES),
-                    supports_impedance=True,
+                    supports_impedance=i % SLOTS_PER_HEADBOX < 68,  # not the high-level inputs
                 )
                 for i in range(total)
             },
@@ -55,17 +55,16 @@ class SynAmpsAdapter(BaseAcquisitionDevice):
         """Return SynAmps :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the SynAmps USB or simulated headbox(es)."""
         try:
             dev = SynAmpsDevice.simulated(self._n_headboxes) if self._simulated else SynAmpsDevice.open()
             self._device = dev
             self._seq = 0
         except Exception as exc:
-            self.disconnect()
             raise DeviceConnectionError(f"Failed to open SynAmps device: {exc}") from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the SynAmps headbox transports."""
         self._stream_iter = None
         if self._device is not None:
@@ -91,6 +90,11 @@ class SynAmpsAdapter(BaseAcquisitionDevice):
     def _stop_hardware_stream(self) -> None:
         """Clear the active SynAmps stream iterator."""
         self._stream_iter = None
+
+    def _measure_hardware_impedance(self, num_blocks: int, tone_hz: float) -> dict[int, float]:
+        """Use the method of the headbox, which measures its electrodes in groups."""
+        assert self._device is not None
+        return {channel: kohm * 1000 for channel, kohm in self._device.impedance().items()}
 
     def _read_raw_block(self, timeout_s: float) -> SampleBlock:
         """Read one SynAmps block and convert channel columns from uV to Volts."""

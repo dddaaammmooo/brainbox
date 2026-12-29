@@ -71,7 +71,7 @@ class BrainFlowAdapter(BaseAcquisitionDevice):
         """Return capabilities discovered from the BrainFlow board descriptor."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Prepare the BrainFlow session and build channel capabilities."""
         if self._board is None:
             try:
@@ -109,9 +109,8 @@ class BrainFlowAdapter(BaseAcquisitionDevice):
         )
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Stop streaming and release the BrainFlow session."""
-        self.stop_acquisition()
         if self._board is not None and self._owns_board:
             try:
                 self._board.release_session()

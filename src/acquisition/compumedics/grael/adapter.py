@@ -90,7 +90,7 @@ class GraelAdapter(BaseAcquisitionDevice):
         """Return the underlying ``compumedics.grael.GraelDevice`` when connected."""
         return self._device
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the Grael UDP control channel and verify connectivity via status poll."""
         from acquisition.compumedics.grael.device import GraelDevice
 
@@ -104,14 +104,12 @@ class GraelAdapter(BaseAcquisitionDevice):
             )
             self._device.status()
         except Exception as exc:
-            self.disconnect()
             raise DeviceConnectionError(
                 f"Failed to connect to Grael {self._device_id} at {self._host}: {exc}"
             ) from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the Grael stream and control sockets."""
-        self._stop_hardware_stream()
         if self._device is not None:
             try:
                 self._device.close()

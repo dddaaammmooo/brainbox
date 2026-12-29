@@ -204,7 +204,7 @@ class BrainVisionRDAAdapter(BaseAcquisitionDevice):
         body_len = max(0, total_size - RDA_HEADER_STRUCT.size)
         return pkt_type, self._recv_exact(body_len)
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Connect to the RDA TCP server and read the initial START header packet."""
         try:
             sock = socket.create_connection((self._host, self._port), timeout=self._timeout_s)
@@ -233,18 +233,13 @@ class BrainVisionRDAAdapter(BaseAcquisitionDevice):
                 supports_impedance=False,
                 blocks_per_second=20,
             )
-        except DeviceConnectionError:
-            self.disconnect()
-            raise
         except OSError as exc:
-            self.disconnect()
             raise DeviceConnectionError(
                 f"Failed to connect to BrainVision RDA at {self._host}:{self._port}: {exc}"
             ) from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the RDA TCP socket."""
-        self._acquiring = False
         if self._sock is not None:
             try:
                 self._sock.close()

@@ -117,7 +117,7 @@ class BioSemiActiveTwoAdapter(BaseAcquisitionDevice):
         """Return BioSemi ActiveTwo :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Connect to the ActiView TCP server."""
         try:
             sock = socket.create_connection((self._host, self._port), timeout=self._timeout_s)
@@ -125,14 +125,12 @@ class BioSemiActiveTwoAdapter(BaseAcquisitionDevice):
             self._sock = sock
             self._seq = 0
         except OSError as exc:
-            self.disconnect()
             raise DeviceConnectionError(
                 f"Failed to connect to BioSemi ActiView at {self._host}:{self._port}: {exc}"
             ) from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the ActiView TCP socket."""
-        self._acquiring = False
         if self._sock is not None:
             try:
                 self._sock.close()

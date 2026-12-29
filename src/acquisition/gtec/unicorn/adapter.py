@@ -102,16 +102,15 @@ class UnicornAdapter(BaseAcquisitionDevice):
         """Return Unicorn Hybrid Black :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the serial-over-Bluetooth or TCP stream to the Unicorn headset."""
         self._io, self._is_socket = open_stream(
             self._serial_port, 115200, self._tcp_host, self._tcp_port, self._timeout_s, "Unicorn"
         )
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the Unicorn stream."""
-        self.stop_acquisition()
         if self._io is not None:
             try:
                 self._io.close()

@@ -45,7 +45,7 @@ class NuAmpsAdapter(BaseAcquisitionDevice):
         """Return NuAmps :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the NuAmps USB or simulated device."""
         try:
             dev = NuAmpsDevice.simulated() if self._simulated else NuAmpsDevice.open_usb()
@@ -53,10 +53,9 @@ class NuAmpsAdapter(BaseAcquisitionDevice):
             self._device = dev
             self._seq = 0
         except Exception as exc:
-            self.disconnect()
             raise DeviceConnectionError(f"Failed to open NuAmps device: {exc}") from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Stop streaming and close the NuAmps device."""
         self._stream_iter = None
         if self._device is not None:
@@ -78,6 +77,20 @@ class NuAmpsAdapter(BaseAcquisitionDevice):
     def _stop_hardware_stream(self) -> None:
         """Clear the active NuAmps stream iterator."""
         self._stream_iter = None
+
+    def _set_hardware_impedance(self, enable: bool) -> None:
+        """Switch the 30 Hz test current."""
+        assert self._device is not None
+        if enable:
+            self._device.start_impedance()
+        else:
+            self._device.stop_impedance()
+
+    def _measure_hardware_impedance(self, num_blocks: int, tone_hz: float) -> dict[int, float]:
+        """Use the method of the amplifier, for one second or longer."""
+        assert self._device is not None
+        seconds = max(1.0, num_blocks * SAMPLES_PER_BLOCK / SAMPLE_RATE)
+        return dict(enumerate(self._device.impedance(seconds)))
 
     def _read_raw_block(self, timeout_s: float) -> SampleBlock:
         """Aggregate ``SAMPLES_PER_BLOCK`` NuAmps samples into Volts."""

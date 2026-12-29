@@ -22,6 +22,10 @@ from ...types import (
 # ============================================================================
 
 BITALINO_FRAME_SIZE: int = 8
+SUPPLY_V: float = 3.3
+#: Gains of the EMG, ECG, and EEG sensors from the data sheets of the BITalino (r)evolution. The other
+#: inputs stay in counts, because their meaning depends on the sensor that is plugged in.
+SENSOR_GAINS: dict[int, float] = {0: 1009.0, 1: 1100.0, 3: 41782.0}
 
 
 def _bitalino_crc4(frame: bytes) -> int:
@@ -102,7 +106,7 @@ class BITalinoAdapter(BaseAcquisitionDevice):
             vendor="PLUX",
             model="BITalino",
             channels={
-                cid: ChannelInfo(cid, name, kind, "raw", (1, 10, 100, 1000))
+                cid: ChannelInfo(cid, name, kind, "V" if cid in SENSOR_GAINS else "raw", (1, 10, 100, 1000))
                 for cid, name, kind in ch_specs
             },
             supported_rates=(1, 10, 100, 1000),
@@ -115,16 +119,15 @@ class BITalinoAdapter(BaseAcquisitionDevice):
         """Return BITalino :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the Bluetooth serial or TCP bridge to BITalino."""
         self._io, self._is_socket = open_stream(
             self._serial_port, 115200, self._tcp_host, self._tcp_port, self._timeout_s, "BITalino"
         )
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the BITalino connection."""
-        self.stop_acquisition()
         if self._io is not None:
             try:
                 self._io.close()
@@ -142,6 +145,8 @@ class BITalinoAdapter(BaseAcquisitionDevice):
             frame = read_exact(self._io, self._is_socket, BITALINO_FRAME_SIZE, "BITalino")
             _, vals, _ = decode_bitalino_frame(frame)
             mat[:, pt] = vals
+        for channel, gain in SENSOR_GAINS.items():
+            mat[channel] = (mat[channel] / 1024 - 0.5) * SUPPLY_V / gain
         active = [c for c in self._configs if c.enabled]
         self._seq += 1
         return SampleBlock(

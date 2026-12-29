@@ -188,7 +188,7 @@ class OpenBCICytonAdapter(BaseAcquisitionDevice):
             buf.extend(chunk)
         return bytes(buf)
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the serial port or TCP socket to the OpenBCI Cyton board."""
         if self._tcp_host is not None:
             try:
@@ -214,9 +214,8 @@ class OpenBCICytonAdapter(BaseAcquisitionDevice):
             raise DeviceConnectionError("Specify either serial_port or tcp_host for OpenBCICytonAdapter")
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Send stop command (``s``) and close the OpenBCI transport."""
-        self.stop_acquisition()
         if self._io is not None:
             try:
                 self._io.close()

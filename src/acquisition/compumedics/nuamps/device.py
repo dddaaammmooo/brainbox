@@ -41,6 +41,7 @@ log = logging.getLogger(__name__)
 
 
 class NuAmpsError(IOError):
+    """The amplifier reported an error or cannot be used."""
     pass
 
 
@@ -50,6 +51,7 @@ class DeviceNotResponding(NuAmpsError):
 
 @dataclass
 class Sample:
+    """One sample of all channels."""
     index: int                    # running sample number since start (1 kHz)
     counter: int                  # 8-bit counter from the packet
     counts: Tuple[int, ...]       # 40 corrected counts in logical order (electrode n -> counts[n-1])
@@ -58,10 +60,13 @@ class Sample:
 
     @property
     def microvolts(self) -> List[Optional[float]]:
+        """Values in microvolts; ``None`` where a sample is invalid."""
         return [None if c == SAMPLE_INVALID else c * UV_PER_LSB for c in self.counts]
 
 
 class NuAmpsDevice:
+    """One NuAmps or ScanLT amplifier: settings, impedance, and samples."""
+
     def __init__(self, transport: UsbTransport, model: Optional[int] = None,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic,
                  trigger_latency: int = 64, idle_timeout: float = 3.0, lcd_status: bool = True):
@@ -90,23 +95,34 @@ class NuAmpsDevice:
     # --- construction -------------------------------------------------------
     @classmethod
     def open_usb(cls, index: int = 0, **kw) -> "NuAmpsDevice":
+        """Open an amplifier that is connected by USB."""
         from .transport import PyUsbTransport
         dev = cls(PyUsbTransport(index=index), **kw)
         dev.open()
         return dev
 
+    @classmethod
+    def simulated(cls, **kw) -> "NuAmpsDevice":
+        """Return a device that talks to a simulated amplifier, without the pauses that hardware needs."""
+        from .simulator import NuAmpsSimulator
+        kw.setdefault("sleep", lambda s: None)
+        return cls(NuAmpsSimulator(), **kw)
+
     @property
     def model(self) -> int:
+        """Model number, as read from the device unless it was given."""
         if self._model_override is not None:
             return self._model_override
         return self.info.model if self.info else 0x1C0D
 
     @property
     def channel_map(self) -> Tuple[int, ...]:
+        """Position in the packet of each logical channel."""
         return channel_map(self.model)
 
     # --- low level ------------------------------------------------------------
     def _ms(self, ms: int) -> None:
+        """Pause for some milliseconds."""
         self._sleep(ms / 1000.0)
 
     def send(self, packet: bytes, drain: bool = False) -> None:
@@ -128,6 +144,7 @@ class NuAmpsDevice:
         return dropped
 
     def read_packets(self, timeout_ms: int = 100) -> List[P.Packet]:
+        """Read once and return the complete packets."""
         data = self.t.bulk_read(self.t.read_size, timeout_ms)
         return self._parser.feed(data) if data else []
 
@@ -143,6 +160,7 @@ class NuAmpsDevice:
         return self.info
 
     def _poll_info(self, predicate) -> Optional[P.InfoReply]:
+        """Wait for an info reply that satisfies ``predicate``."""
         for _ in range(INFO_POLL_TRIES):
             for pkt in self.read_packets(timeout_ms=10):
                 if pkt.type == Rx.INFO and len(pkt.payload) >= 2:
@@ -203,6 +221,7 @@ class NuAmpsDevice:
         self._ms(DELAY_LCD_MS)
 
     def set_analog_mode(self, mode: int) -> None:
+        """Select the normal mode or a test mode."""
         self.send(P.cmd_analog_mode(mode))
         self._ms(DELAY_ANALOG_MODE_MS)
         self.analog_mode = AnalogMode(mode)
@@ -225,19 +244,23 @@ class NuAmpsDevice:
         self.start(trig)
 
     def close(self) -> None:
+        """Stop acquisition and close the connection."""
         try:
             self.stop()
         finally:
             self.t.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()
 
     # --- streaming --------------------------------------------------------------
     def _reset_stream_state(self) -> None:
+        """Forget everything about the previous stream."""
         self._parser.reset()
         self._pending: Deque[Sample] = collections.deque()
         self._future_trig: Dict[int, int] = {}
@@ -249,16 +272,19 @@ class NuAmpsDevice:
         self._last_good = self._clock()
 
     def _to_logical(self, wire: Sequence[int]) -> Tuple[int, ...]:
+        """Reorder the values of a packet by logical channel."""
         m = self.channel_map
         return tuple(wire[m[i]] for i in range(NUM_CHANNELS))
 
     def _push(self, counter: int, counts: Tuple[int, ...], trig: int, interpolated: bool) -> None:
+        """Queue one sample, together with triggers that arrived early."""
         idx = self._next_index
         self._next_index += 1
         trig |= self._future_trig.pop(idx, 0)
         self._pending.append(Sample(idx, counter, counts, trig, interpolated))
 
     def _on_samples(self, pkt: P.SamplePacket) -> None:
+        """Handle a sample packet and fill in lost samples."""
         if self._last_counter is None:
             delta = 1
         else:
@@ -277,6 +303,7 @@ class NuAmpsDevice:
         self._push(pkt.counter, counts, pkt.sync_trigger, False)
 
     def _index_for_counter(self, counter: int) -> Optional[int]:
+        """Return the running number of the sample with this 8-bit counter."""
         if self._last_counter is None:
             return None
         last_idx = self._next_index - 1
@@ -284,6 +311,7 @@ class NuAmpsDevice:
         return last_idx + d if d < 128 else last_idx - (256 - d)
 
     def _apply_trigger(self, idx: int, mask: int) -> None:
+        """Add a trigger to its sample, or keep it until the sample arrives."""
         if self._pending and self._pending[0].index <= idx <= self._pending[-1].index:
             s = self._pending[idx - self._pending[0].index]
             s.trigger |= mask
@@ -294,6 +322,7 @@ class NuAmpsDevice:
             log.warning("trigger 0x%04x for sample %d arrived after it was emitted", mask, idx)
 
     def _on_trigger(self, pkt: P.TriggerPacket) -> None:
+        """Handle a trigger packet."""
         if not self.trigger_enabled:
             return
         idx = self._index_for_counter(pkt.counter)
@@ -304,6 +333,7 @@ class NuAmpsDevice:
                 self._apply_trigger(at, mask)
 
     def _on_error(self, pkt: P.Packet) -> None:
+        """Count an error packet, and give up after too many in a row."""
         self.error_packets += 1
         self._consecutive_errors += 1
         log.debug("NuAmps error packet %s", pkt.payload.hex())
@@ -337,6 +367,7 @@ class NuAmpsDevice:
         self._last_good = self._clock()
 
     def _ready(self, flush: bool) -> Iterator[Sample]:
+        """Yield the samples whose triggers must have arrived by now."""
         limit = self._next_index - (0 if flush else self.trigger_latency)
         while self._pending and self._pending[0].index < limit:
             yield self._pending.popleft()

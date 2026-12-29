@@ -105,7 +105,7 @@ Offsets are from the start of the reply.
 
 Flags: bits 0–1 give the mode (0 = idle; bit 0 set = streaming, raw if bit 2 is set, otherwise cooked; bit 1 alone = test mode). Bit 3 = calibration data bad, bit 4 = DHCP, bit 5 = oximeter present.
 
-IPv4 fields hold the four address bytes in network order, read as a little-endian `u32`.
+IPv4 fields are little-endian `u32` numbers like every other field, so the address bytes appear reversed on the wire: 10.1.2.3 is sent as `03 02 01 0A` (seen on a v1 unit in the beacon, `DSts` and `IpAd` replies).
 
 Other replies:
 * `'PROM'` page 0: `0x10 page`, `0x14 0xDEADFACE`, `0x18 count (≤ 70)`, then calibration records.
@@ -177,7 +177,7 @@ Valid if at least 32 bytes long and the model code is known.
 | 0x00 | u32 | model: 0x12 Grael v2, 0x16 Grael EEG v2, 0x17 Grael PSG, 0x18 Grael LT |
 | 0x04 | u32 | device_id |
 | 0x08 | u32 | hardware version (high 16 bits > 1 means a v2 unit) |
-| 0x14 | u32 | IPv4 address (likely; 0.0.0.0 while waiting for DHCP) |
+| 0x14 | u32 | IPv4 address (0.0.0.0 while waiting for DHCP) |
 | 0x1C | char[] | UTF-8 device name |
 
 Units beacon periodically and take up to about 30 s after power-on to appear. Beacons are not routed, so the host must be on the same subnet.

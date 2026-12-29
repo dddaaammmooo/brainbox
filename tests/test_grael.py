@@ -58,6 +58,32 @@ class PacketTests(unittest.TestCase):
         b = P.parse_beacon(raw, ("10.1.2.3", 5710))
         self.assertEqual((b.device_id, b.name, b.ip, b.model_name), (0x55, "Lab", "10.1.2.3", "Grael PSG"))
 
+    # The layout and byte order below were captured from a v1 unit; its address,
+    # id, MAC and name are replaced.
+    CAPTURED_IP = bytes.fromhex("0302010a 00feffff 0102010a")
+
+    def test_captured_beacon_address(self):
+        raw = bytes.fromhex("12000000 55000000 00000100 01000100 17000000 0302010a 20000000") + b"Lab\0"
+        b = P.parse_beacon(raw, ("10.1.2.3", 5710))
+        self.assertEqual((b.ip, b.address), ("10.1.2.3", "10.1.2.3"))
+        self.assertEqual(P.build_beacon(0x12, 0x55, 0x10000, "10.1.2.3", "Lab")[0x14:0x18], raw[0x14:0x18])
+
+    def test_captured_ip_reply(self):
+        reply = P.parse_reply(P.build_reply(0x55, Opcode.IP_ADDRESS, 0, self.CAPTURED_IP))
+        self.assertEqual(P.parse_ip_reply(reply), ("10.1.2.3", "255.255.254.0", "10.1.2.1"))
+
+    def test_set_ip_uses_the_byte_order_the_device_reports(self):
+        pkt = P.cmd_set_ip(0x55, "10.1.2.3", "255.255.254.0", "10.1.2.1")
+        self.assertEqual(pkt[12:], self.CAPTURED_IP)
+
+    def test_captured_status_addresses(self):
+        raw = P.build_reply(0x55, Opcode.GET_STATUS, 0, bytes.fromhex(
+            "00000100 001122334455 0000 01000100 17000000") + self.CAPTURED_IP
+            + bytes.fromhex("00000000 20000000") + b"Lab\0")
+        info = P.parse_status(P.parse_reply(raw))
+        self.assertEqual((info.ip, info.netmask, info.gateway), ("10.1.2.3", "255.255.254.0", "10.1.2.1"))
+        self.assertEqual(P.build_status_reply(0x55, info), raw)
+
     def test_dac_tables(self):
         self.assertEqual(len(P.impedance_sine_table()), 256)
         self.assertEqual(P.impedance_sine_table()[:4], bytes([128, 131, 134, 137]))

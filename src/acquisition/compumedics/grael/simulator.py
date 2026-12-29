@@ -14,7 +14,6 @@ import threading
 import time
 from typing import Optional, Tuple
 
-from ..common.net import ip_to_u32, u32_to_ip
 from .constants import (BEACON_PORT, CONTROL_PORT, DATA_RATES, MAGIC, NUM_FLOAT_CHANNELS,
                         STREAM_PORT, DeviceModel, Opcode, Result, StatusFlags)
 from . import packets as P
@@ -125,8 +124,8 @@ class GraelSimulator:
         if op == Opcode.IP_ADDRESS:
             if len(payload) >= 12:
                 ip, mask, gw = struct.unpack_from("<III", payload)
-                self.ip = (u32_to_ip(ip), u32_to_ip(mask), u32_to_ip(gw))
-            return P.build_reply(d, op, 0, struct.pack("<III", *(ip_to_u32(x) for x in self.ip)))
+                self.ip = (P.word_to_ip(ip), P.word_to_ip(mask), P.word_to_ip(gw))
+            return P.build_reply(d, op, 0, struct.pack("<III", *(P.ip_to_word(x) for x in self.ip)))
         if op == Opcode.SET_NAME:
             self.name = payload.split(b"\0", 1)[0].decode("utf-8", "replace")
             return P.build_reply(d, op)

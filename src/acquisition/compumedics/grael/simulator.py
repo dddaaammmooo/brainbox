@@ -38,6 +38,7 @@ class GraelSimulator:
         self.ip = (bind, "255.255.255.0", "0.0.0.0")
         self.rate: Optional[int] = None
         self.waveform = (0, 0)
+        self.ohms = {ch: 5e3 for ch in range(40)}  # contact of each electrode input
         self.leds = (0, 0)
         self.busy_replies = 0          # answer the next N commands with DEVICE_BUSY
         self.drop_replies = 0          # ignore the next N commands (tests retransmit)
@@ -186,7 +187,10 @@ class GraelSimulator:
                 floats[49] = 0.5 * math.sin(2 * math.pi * 0.25 * t)               # Thor
                 floats[50] = 0.4 * math.sin(2 * math.pi * 0.25 * t + 0.3)         # Abdo
                 floats[54] = 1.0                                                  # Position: supine
-                if self.waveform[0]:
+                if self.waveform[0] == 0x10:  # impedance tone of 1 uA rms at 16 Hz; an open input saturates
+                    for ch, ohm in self.ohms.items():
+                        floats[ch] += min(ohm * 1e-6 * math.sqrt(2), 0.4457) * math.sin(2 * math.pi * 16 * t)
+                elif self.waveform[0]:
                     for ch in range(32):
                         floats[ch] += 100e-6 * math.sin(2 * math.pi * 30 * t)
                 ints = (97, 62, 0, int(1000 * math.sin(2 * math.pi * 1.03 * t)))

@@ -20,8 +20,11 @@ log = logging.getLogger(__name__)
 
 
 class CommandChannel:
+    """Sends commands to the multicast command group, with the pauses that the device needs."""
+
     def __init__(self, endpoints: Endpoints = Endpoints(), delay: float = COMMAND_DELAY_S,
                  repeat_delay: float = COMMAND_REPEAT_S):
+        """Open the sending socket."""
         self.endpoints = endpoints
         self.delay = delay
         self.repeat_delay = repeat_delay
@@ -30,6 +33,7 @@ class CommandChannel:
         self._sock = open_sender(endpoints.interface, endpoints.ttl)
 
     def send(self, packet: bytes) -> None:
+        """Send one packet after the usual pause, and remember it."""
         with self._lock:
             if self.delay:
                 time.sleep(self.delay)
@@ -51,10 +55,13 @@ class CommandChannel:
             self.send(p)
 
     def close(self) -> None:
+        """Close the socket."""
         self._sock.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()

@@ -1,3 +1,5 @@
+"""Tests of the NuAmps driver with the simulated amplifier."""
+
 import math
 import unittest
 
@@ -10,17 +12,23 @@ from acquisition.compumedics.nuamps.transport import MemoryTransport
 
 
 class FakeClock:
+    """A clock that advances only when the driver sleeps."""
+
     def __init__(self):
+        """Start at zero."""
         self.t = 0.0
 
     def __call__(self):
+        """Return the time."""
         return self.t
 
     def sleep(self, s):
+        """Advance the time."""
         self.t += s
 
 
 def make(sim=None, **kw):
+    """Return a simulator, a device, and its clock."""
     sim = sim or NuAmpsSimulator()
     clk = FakeClock()
     dev = NuAmpsDevice(sim, sleep=clk.sleep, clock=clk, **kw)
@@ -28,7 +36,10 @@ def make(sim=None, **kw):
 
 
 class SessionTests(unittest.TestCase):
+    """Sessions start correctly."""
+
     def test_open_reads_identity_and_calibration(self):
+        """Opening reads the model, serial number, and calibration."""
         sim, dev, _ = make(NuAmpsSimulator(serial=777, production=12 * 14 + 2, hardware=2, firmware=0x34))
         info = dev.open()
         self.assertEqual(info.describe(), "NuAmps(7181), SN: 777, Production: 2-2014, Firmware: 3.4, Hardware: 2")
@@ -43,6 +54,7 @@ class SessionTests(unittest.TestCase):
                          [(0, 0x30), (0x30, 0x30), (0x60, 0x30), (0x90, 0x30), (0xC0, 0x30), (0xF0, 0x10)])
 
     def test_start_sequence(self):
+        """Starting sends the right commands with the right pauses."""
         sim, dev, clk = make()
         dev.open()
         n = len(sim.commands)
@@ -61,19 +73,24 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(sim.commands[-1][0], Cmd.STOP)
 
     def test_trigger_disabled_uses_mode_4(self):
+        """Acquisition without triggers uses its own mode."""
         sim, dev, _ = make()
         dev.open()
         dev.start(trigger=False)
         self.assertEqual(sim.trigger_mode, 4)
 
     def test_no_reply_raises(self):
+        """A device that does not answer is an error."""
         dev = NuAmpsDevice(MemoryTransport(), sleep=lambda s: None)
         with self.assertRaises(NuAmpsError):
             dev.open()
 
 
 class StreamTests(unittest.TestCase):
+    """Samples and triggers are read correctly."""
+
     def test_signal_values_and_channel_order(self):
+        """Values are calibrated and in the logical order."""
         sim, dev, _ = make()
         dev.open()
         got = list(dev.stream(duration=0.5))
@@ -86,6 +103,7 @@ class StreamTests(unittest.TestCase):
         self.assertFalse(sim.streaming)
 
     def test_scanlt_mapping(self):
+        """The ScanLT has its own channel order."""
         sim, dev, _ = make(NuAmpsSimulator(model=Model.SCANLT))
         dev.open()
         self.assertEqual(dev.channel_map, CHANNEL_MAP_SCANLT)
@@ -93,6 +111,7 @@ class StreamTests(unittest.TestCase):
         self.assertAlmostEqual(s.microvolts[20], sim.logical_uv(20, 3), delta=2 * UV_PER_LSB)
 
     def test_fragmented_transfers(self):
+        """The size of the USB transfers does not matter."""
         sim, dev, _ = make(NuAmpsSimulator(transfer_size=7, samples_per_read=3))
         dev.open()
         got = list(dev.stream(duration=0.1))
@@ -100,6 +119,7 @@ class StreamTests(unittest.TestCase):
         self.assertAlmostEqual(got[50].microvolts[0], sim.logical_uv(0, 50), delta=2 * UV_PER_LSB)
 
     def test_stim_trigger_merged_into_trigger_channel(self):
+        """A trigger appears at its sample."""
         sim, dev, _ = make()
         sim.schedule_stim(123, 0xC3, release_after=20)
         sim.schedule_stim(400, 0x3C, release_after=20, response_nibble=0b0110)
@@ -112,6 +132,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(dev.late_triggers, 0)
 
     def test_sync_inputs(self):
+        """The sync inputs appear in the trigger channel."""
         sim, dev, _ = make()
         sim.sync = 1
         dev.open()
@@ -119,6 +140,7 @@ class StreamTests(unittest.TestCase):
         self.assertTrue(all(s.trigger & 3 == 1 for s in got))
 
     def test_lost_samples_are_repeated(self):
+        """Lost samples are filled in and marked."""
         sim, dev, _ = make()
         sim.drop = {100, 101, 102}
         dev.open()
@@ -133,6 +155,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(got[103].counter, 103)
 
     def test_invalid_flag(self):
+        """Invalid samples have no value."""
         sim, dev, _ = make()
         sim.invalid = {10: {0, 39}}
         dev.open()
@@ -142,6 +165,7 @@ class StreamTests(unittest.TestCase):
         self.assertIsNotNone(s.microvolts[1])
 
     def test_error_packets_force_reconnect(self):
+        """Too many error packets restart the acquisition."""
         sim, dev, clk = make()
         dev.open()
         dev.start()
@@ -152,6 +176,7 @@ class StreamTests(unittest.TestCase):
             list(dev.samples(10))
 
     def test_counter_wraps(self):
+        """The 8-bit counter may wrap around."""
         sim, dev, _ = make()
         dev.open()
         got = list(dev.stream(duration=0.6))
@@ -160,7 +185,10 @@ class StreamTests(unittest.TestCase):
 
 
 class ImpedanceTests(unittest.TestCase):
+    """Impedances are measured correctly."""
+
     def test_impedance_end_to_end(self):
+        """The measured impedances are those of the simulator."""
         sim, dev, _ = make()
         sim.impedances = [2000.0 + 750.0 * ((i * 7) % 40) for i in range(NUM_CHANNELS)]
         dev.open()
@@ -175,6 +203,7 @@ class ImpedanceTests(unittest.TestCase):
         dev.close()
 
     def test_compute_impedances_formula(self):
+        """A known signal gives the expected impedance."""
         # one channel with a pure 30 Hz sine of 900 uV p-p and drive 9 V -> Z = 100/9 * 900 = 10 kOhm
         n = 1000
         k = 100 / 9
@@ -193,6 +222,7 @@ class ImpedanceTests(unittest.TestCase):
         self.assertEqual(r[2], IMPEDANCE_INVALID_OHM)
 
     def test_flat_channel_counts_as_zero_ohm(self):
+        """A channel without a signal counts as zero ohm."""
         blocks = [[Sample(i, 0, (0,) * NUM_CHANNELS, 0) for i in range(10)]]
         self.assertEqual(compute_impedances(blocks), [0.0] * NUM_CHANNELS)
 

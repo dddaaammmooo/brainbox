@@ -17,12 +17,16 @@ log = logging.getLogger(__name__)
 
 
 class CommandError(RuntimeError):
+    """The device refused a command."""
+
     def __init__(self, reply: Reply):
+        """Keep the reply for the caller."""
         super().__init__(f"device returned {Result.describe(reply.result)} ({reply.result})")
         self.reply = reply
 
 
 class CommandTimeout(TimeoutError):
+    """The device did not answer in time."""
     pass
 
 
@@ -52,6 +56,7 @@ class ControlChannel:
     def __init__(self, address: str, device_id: int, port: int = CONTROL_PORT,
                  broadcast: bool = False, broadcast_addr: str = "255.255.255.255",
                  timeout: float = 6.0, retransmit: float = RETRANSMIT_S):
+        """Open the socket; nothing is sent yet."""
         self.address = address
         self.device_id = device_id
         self.port = port
@@ -68,6 +73,7 @@ class ControlChannel:
 
     @property
     def destination(self) -> Tuple[str, int]:
+        """Address to which commands are sent."""
         return (self.broadcast_addr if self.broadcast else self.address, self.port)
 
     def request(self, packet: bytes, check: bool = True) -> Reply:
@@ -95,6 +101,7 @@ class ControlChannel:
         return reply
 
     def _wait(self, opcode: int, until: float) -> Optional[Reply]:
+        """Return the reply to ``opcode``, or ``None`` if there is none until the given time."""
         while True:
             remaining = until - time.monotonic()
             if remaining <= 0:
@@ -114,10 +121,13 @@ class ControlChannel:
                 return reply
 
     def close(self) -> None:
+        """Close the socket."""
         self._sock.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()

@@ -14,7 +14,6 @@ import threading
 import time
 from typing import Optional, Tuple
 
-from ..common.net import ip_to_u32, u32_to_ip
 from .constants import (BEACON_PORT, CONTROL_PORT, DATA_RATES, MAGIC, NUM_FLOAT_CHANNELS,
                         STREAM_PORT, DeviceModel, Opcode, Result, StatusFlags)
 from . import packets as P
@@ -24,10 +23,13 @@ log = logging.getLogger(__name__)
 
 
 class GraelSimulator:
+    """A device in software with beacons, the control protocol, and a sample stream."""
+
     def __init__(self, device_id: int = 0x00C0FFEE, name: str = "Sim Grael",
                  bind: str = "127.0.0.1", control_port: int = CONTROL_PORT,
                  stream_port: int = STREAM_PORT, beacon_target: Tuple[str, int] = ("127.0.0.1", BEACON_PORT),
                  beacon_interval: float = 1.0, model: int = DeviceModel.GRAEL_PSG):
+        """Set up the state; :meth:`start` opens the sockets."""
         self.device_id = device_id
         self.name = name
         self.bind = bind
@@ -39,6 +41,7 @@ class GraelSimulator:
         self.ip = (bind, "255.255.255.0", "0.0.0.0")
         self.rate: Optional[int] = None
         self.waveform = (0, 0)
+        self.ohms = {ch: 5e3 for ch in range(40)}  # contact of each electrode input
         self.leds = (0, 0)
         self.busy_replies = 0          # answer the next N commands with DEVICE_BUSY
         self.drop_replies = 0          # ignore the next N commands (tests retransmit)
@@ -49,6 +52,7 @@ class GraelSimulator:
 
     # --- lifecycle --------------------------------------------------------
     def start(self) -> "GraelSimulator":
+        """Open the sockets and start the background threads."""
         self._udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._udp.bind((self.bind, self.control_port))
@@ -65,6 +69,7 @@ class GraelSimulator:
         return self
 
     def stop(self) -> None:
+        """Stop the threads and close the sockets."""
         self._stop.set()
         for t in self._threads:
             t.join(timeout=2)
@@ -72,13 +77,16 @@ class GraelSimulator:
         self._tcp.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.start()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.stop()
 
     # --- beacon -----------------------------------------------------------
     def _beacon_loop(self):
+        """Send beacons at regular intervals."""
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         pkt = lambda: P.build_beacon(self.model, self.device_id, 0x0002_0001, self.ip[0], self.name)
@@ -92,11 +100,13 @@ class GraelSimulator:
 
     # --- control ----------------------------------------------------------
     def _status(self) -> P.StatusInfo:
+        """Return the current status."""
         flags = StatusFlags.OXIMETER_PRESENT | (StatusFlags.STREAMING if self._streaming_to else 0)
         return P.StatusInfo((2, 1), "00:11:22:AB:CD:EF", (3, 5), 42, self.ip[0], self.ip[1], self.ip[2],
                             self._streaming_to, StatusFlags(flags), self.name)
 
     def _control_loop(self):
+        """Receive commands and answer them."""
         while not self._stop.is_set():
             try:
                 data, src = self._udp.recvfrom(2048)
@@ -119,14 +129,15 @@ class GraelSimulator:
             self._udp.sendto(self._handle(op, payload), src)
 
     def _handle(self, op: int, payload: bytes) -> bytes:
+        """Carry out one command and return the reply."""
         d = self.device_id
         if op == Opcode.GET_STATUS:
             return P.build_status_reply(d, self._status())
         if op == Opcode.IP_ADDRESS:
             if len(payload) >= 12:
                 ip, mask, gw = struct.unpack_from("<III", payload)
-                self.ip = (u32_to_ip(ip), u32_to_ip(mask), u32_to_ip(gw))
-            return P.build_reply(d, op, 0, struct.pack("<III", *(ip_to_u32(x) for x in self.ip)))
+                self.ip = (P.word_to_ip(ip), P.word_to_ip(mask), P.word_to_ip(gw))
+            return P.build_reply(d, op, 0, struct.pack("<III", *(P.ip_to_word(x) for x in self.ip)))
         if op == Opcode.SET_NAME:
             self.name = payload.split(b"\0", 1)[0].decode("utf-8", "replace")
             return P.build_reply(d, op)
@@ -155,6 +166,7 @@ class GraelSimulator:
 
     # --- stream -----------------------------------------------------------
     def _stream_loop(self):
+        """Accept one stream client at a time."""
         while not self._stop.is_set():
             try:
                 conn, addr = self._tcp.accept()
@@ -170,6 +182,7 @@ class GraelSimulator:
                 conn.close()
 
     def _serve_stream(self, conn: socket.socket):
+        """Send frames in real time until the client leaves."""
         seq, t0 = 0, time.monotonic()
         while not self._stop.is_set():
             rate = self.rate or 256
@@ -187,7 +200,10 @@ class GraelSimulator:
                 floats[49] = 0.5 * math.sin(2 * math.pi * 0.25 * t)               # Thor
                 floats[50] = 0.4 * math.sin(2 * math.pi * 0.25 * t + 0.3)         # Abdo
                 floats[54] = 1.0                                                  # Position: supine
-                if self.waveform[0]:
+                if self.waveform[0] == 0x10:  # impedance tone of 1 uA rms at 16 Hz; an open input saturates
+                    for ch, ohm in self.ohms.items():
+                        floats[ch] += min(ohm * 1e-6 * math.sqrt(2), 0.4457) * math.sin(2 * math.pi * 16 * t)
+                elif self.waveform[0]:
                     for ch in range(32):
                         floats[ch] += 100e-6 * math.sin(2 * math.pi * 30 * t)
                 ints = (97, 62, 0, int(1000 * math.sin(2 * math.pi * 1.03 * t)))

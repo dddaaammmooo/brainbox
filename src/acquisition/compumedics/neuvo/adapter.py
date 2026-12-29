@@ -54,7 +54,7 @@ class NeuvoAdapter(BaseAcquisitionDevice):
         """Return Neuvo :class:`DeviceCapabilities` (populated after :meth:`connect`)."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Connect over TCP to Neuvo and populate channel capabilities from INFO."""
         try:
             dev = NeuvoDevice(self._host, self._port, revision=self._revision, timeout=self._timeout_s)
@@ -74,10 +74,9 @@ class NeuvoAdapter(BaseAcquisitionDevice):
             )
             self._seq = 0
         except Exception as exc:
-            self.disconnect()
             raise DeviceConnectionError(f"Failed to connect to Neuvo at {self._host}:{self._port}: {exc}") from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the Neuvo TCP link."""
         self._sample_iter = None
         if self._device is not None:
@@ -100,6 +99,16 @@ class NeuvoAdapter(BaseAcquisitionDevice):
     def _stop_hardware_stream(self) -> None:
         """Clear the active Neuvo sample iterator."""
         self._sample_iter = None
+
+    def _set_hardware_impedance(self, enable: bool) -> None:
+        """Switch the impedance mode of the amplifier."""
+        assert self._device is not None
+        self._device.set_impedance_mode(enable)
+
+    def _measure_hardware_impedance(self, num_blocks: int, tone_hz: float) -> dict[int, float]:
+        """Use the method of the amplifier, which needs some packets to settle."""
+        assert self._device is not None
+        return self._device.impedance(packets=max(12, num_blocks))
 
     def _read_raw_block(self, timeout_s: float) -> SampleBlock:
         """Aggregate ``samples_per_block`` Neuvo samples into a :class:`SampleBlock`."""

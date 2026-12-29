@@ -29,17 +29,20 @@ class ProtocolError(ValueError):
 
 @dataclass(frozen=True)
 class CommandPacket:
+    """One command with its two parameters."""
     device_id: int
     command: int
     p1: int = UNUSED
     p2: int = UNUSED
 
     def encode(self) -> bytes:
+        """Return the bytes to send."""
         return COMMAND.pack(self.device_id & 0xFFFF, self.command & 0xFFFF,
                             self.p1 & 0xFFFF, self.p2 & 0xFFFF)
 
     @property
     def name(self) -> str:
+        """Name of the command, for logs."""
         try:
             return Command(self.command).name
         except ValueError:
@@ -47,6 +50,7 @@ class CommandPacket:
 
 
 def parse_command(data: bytes) -> CommandPacket:
+    """Decode a command packet."""
     if len(data) < COMMAND.size:
         raise ProtocolError(f"command too short ({len(data)} bytes)")
     return CommandPacket(*COMMAND.unpack_from(data))
@@ -64,6 +68,7 @@ def cmd_set_gain(device_id: int, hw_input: int, code: int) -> bytes:
 
 
 def cmd_impedance_mode(device_id: int, on: bool) -> bytes:
+    """Build the command that switches the impedance mode."""
     return CommandPacket(device_id, Command.IMPEDANCE_MODE, int(bool(on)), UNUSED).encode()
 
 
@@ -80,10 +85,12 @@ def photic_period(freq_hz: int) -> int:
 
 
 def cmd_photic(device_id: int, freq_hz: int) -> bytes:
+    """Build the command that sets the flash rate in Hz."""
     return CommandPacket(device_id, Command.PHOTIC, photic_period(freq_hz), UNUSED).encode()
 
 
 def cmd_cal_signal(device_id: int, on: bool) -> bytes:
+    """Build the command that switches the calibration signal."""
     return CommandPacket(device_id, Command.CAL_SIGNAL, CAL_ON if on else CAL_OFF, UNUSED).encode()
 
 
@@ -91,6 +98,7 @@ def cmd_cal_signal(device_id: int, on: bool) -> bytes:
 
 @dataclass(frozen=True)
 class Announcement:
+    """What a device says about itself in the announcement group."""
     device_id: int
     address: str
     payload: bytes = field(repr=False, default=b"")
@@ -158,32 +166,40 @@ class SamplePacket:
 
     @property
     def device_id(self) -> int:
+        """Number of the sending device."""
         return self.words[0] & 0xFFFF
 
     @property
     def seq(self) -> int:
+        """Sequence number, 16 bits."""
         return self.words[WORD_SEQ] & 0xFFFF
 
     def u16(self, index: int) -> int:
+        """Return a word as an unsigned number."""
         return self.words[index] & 0xFFFF
 
     @property
     def ox_status(self) -> int:
+        """Status of the oximeter."""
         return decode_ox_status(self.u16(WORD_OXI_STATUS))
 
     @property
     def pulse(self) -> int:
+        """Pulse rate in beats per minute."""
         return decode_pulse(self.u16(WORD_OXI_STATUS))
 
     @property
     def spo2(self) -> int:
+        """Oxygen saturation in percent."""
         return decode_spo2(self.u16(WORD_SPO2))
 
     @property
     def event(self) -> bool:
+        """Whether the event button is pressed."""
         return bool(self.u16(WORD_SPO2) & EVENT_BIT)
 
     def encode(self) -> bytes:
+        """Return the packet as bytes."""
         return encode_sample_packet(self.words)
 
 
@@ -191,11 +207,13 @@ _PACKET = struct.Struct(f"<{PACKET_WORDS}h")
 
 
 def _s16(v: int) -> int:
+    """Convert the low 16 bits to a signed number."""
     v &= 0xFFFF
     return v - 0x10000 if v & 0x8000 else v
 
 
 def encode_sample_packet(words: Sequence[int]) -> bytes:
+    """Encode the words of a sample packet."""
     if len(words) != PACKET_WORDS:
         raise ValueError(f"need {PACKET_WORDS} words")
     return _PACKET.pack(*(_s16(w) for w in words))

@@ -28,8 +28,11 @@ log = logging.getLogger(__name__)
 
 
 class ESeriesSimulator:
+    """A device in software that announces itself, obeys commands, and sends samples."""
+
     def __init__(self, device_id: int = 7, endpoints: Endpoints = Endpoints(),
                  announce_interval: float = 0.5, amplitude: int = 1000):
+        """Set up the state; :meth:`start` opens the sockets."""
         self.device_id = device_id
         self.endpoints = endpoints
         self.announce_interval = announce_interval
@@ -51,6 +54,7 @@ class ESeriesSimulator:
 
     # --- lifecycle --------------------------------------------------------
     def start(self) -> "ESeriesSimulator":
+        """Open the sockets and start the background threads."""
         self._tx = open_sender(self.endpoints.interface, self.endpoints.ttl)
         self._rx = open_receiver(self.endpoints.command, self.endpoints.interface, rcvbuf=0)
         self._rx.settimeout(0.1)
@@ -61,6 +65,7 @@ class ESeriesSimulator:
         return self
 
     def stop(self) -> None:
+        """Stop the threads and close the sockets."""
         self._stop.set()
         for t in self._threads:
             t.join(timeout=2)
@@ -68,13 +73,16 @@ class ESeriesSimulator:
         self._tx.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.start()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.stop()
 
     # --- loops ------------------------------------------------------------
     def _announce_loop(self) -> None:
+        """Send announcements at regular intervals."""
         pkt = P.build_announcement(self.device_id, b"E-Series SIM".ljust(14, b"\0"))
         while not self._stop.is_set():
             try:
@@ -84,6 +92,7 @@ class ESeriesSimulator:
             self._stop.wait(self.announce_interval)
 
     def _command_loop(self) -> None:
+        """Receive commands and carry them out."""
         while not self._stop.is_set():
             try:
                 data, src = self._rx.recvfrom(64)
@@ -135,6 +144,7 @@ class ESeriesSimulator:
         return words
 
     def _stream_loop(self) -> None:
+        """Send sample packets in real time while streaming is on."""
         t0 = None
         n = 0
         while not self._stop.is_set():

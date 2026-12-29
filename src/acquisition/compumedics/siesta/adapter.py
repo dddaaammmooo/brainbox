@@ -41,7 +41,7 @@ class SiestaAdapter(BaseAcquisitionDevice):
             model="Siesta",
             channels={},
             supported_rates=(128, 256, 512),
-            supports_impedance=True,
+            supports_impedance=False,
             blocks_per_second=BLOCKS_PER_SECOND,
             serial=str(serial),
         )
@@ -51,7 +51,7 @@ class SiestaAdapter(BaseAcquisitionDevice):
         """Return the Siesta :class:`DeviceCapabilities` (populated after :meth:`connect`)."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Register with the Siesta device and populate capabilities from its montage."""
         from acquisition.compumedics.siesta.device import SiestaDevice
 
@@ -73,24 +73,23 @@ class SiestaAdapter(BaseAcquisitionDevice):
                         kind="eeg",
                         unit="V",
                         supported_rates=(ch.rate,) if ch.rate else (256,),
-                        supports_impedance=True,
+                        supports_impedance=False,
                     )
                 self._caps = DeviceCapabilities(
                     vendor="Compumedics",
                     model="Siesta",
                     channels=ch_map,
                     supported_rates=(128, 256, 512),
-                    supports_impedance=True,
+                    supports_impedance=False,
                     blocks_per_second=BLOCKS_PER_SECOND,
                     serial=str(self._serial),
                 )
         except Exception as exc:
-            self.disconnect()
             raise DeviceConnectionError(
                 f"Failed to connect to Siesta {self._serial} at {self._host}: {exc}"
             ) from exc
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Stop streaming and close the Siesta link."""
         self._stream_iter = None
         if self._device is not None:

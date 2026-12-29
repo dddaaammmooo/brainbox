@@ -23,10 +23,13 @@ from .transport import UsbTransport
 
 
 class NuAmpsSimulator(UsbTransport):
+    """An amplifier in software behind the USB interface."""
+
     def __init__(self, model: int = Model.NUAMPS, serial: int = 1234, production: int = 12 * 15 + 4,
                  hardware: int = 3, firmware: int = 0x41,
                  offsets: Optional[Sequence[int]] = None, references: Optional[Sequence[int]] = None,
                  samples_per_read: int = 20, transfer_size: int = 512, max_packet_size: int = 64):
+        """Set up the state and the calibration."""
         self.model = int(model)
         self.hardware = hardware
         self.firmware = firmware
@@ -66,14 +69,17 @@ class NuAmpsSimulator(UsbTransport):
         self._triggers[index + release_after].append(P.stim_bytes(0, 0xF))
 
     def schedule_trigger_bytes(self, index: int, data: bytes) -> None:
+        """Send bytes of the trigger port along with a sample."""
         self._triggers[index].append(bytes(data))
 
     @property
     def impedance_mode(self) -> bool:
+        """Whether the test current is on."""
         return self.analog[0] == 0xC9
 
     # --- signal model ------------------------------------------------------------
     def logical_uv(self, ch: int, n: int) -> float:
+        """Return the signal of a channel at sample ``n`` in microvolts."""
         t = n / SAMPLE_RATE
         if self.impedance_mode:
             mode = self.analog[1] & 0x7F
@@ -84,12 +90,14 @@ class NuAmpsSimulator(UsbTransport):
         return 100.0 * (ch + 1) + 5.0 * (ch + 1) * math.sin(2 * math.pi * 10.0 * t)
 
     def raw_for(self, wire: int, uv: float) -> int:
+        """Return the raw number that calibrates to the given microvolts."""
         counts = uv / UV_PER_LSB
         g = self.gains[wire]
         adc = int(round(counts / g)) + self.cal.offsets[wire] if g else 0
         return P.make_raw24(adc)
 
     def sample_packet(self, n: int) -> bytes:
+        """Build the packet with sample ``n``."""
         raw = [0] * NUM_CHANNELS
         bad = self.invalid.get(n, set())
         for ch in range(NUM_CHANNELS):
@@ -100,11 +108,13 @@ class NuAmpsSimulator(UsbTransport):
 
     # --- UsbTransport ------------------------------------------------------------
     def bulk_write(self, data: bytes, timeout_ms: int = 1000) -> int:
+        """Receive commands."""
         for pkt in self._parser.feed(bytes(data)):
             self._handle(pkt)
         return len(data)
 
     def _handle(self, pkt: P.Packet) -> None:
+        """Carry out one command."""
         self.commands.append((pkt.type, pkt.payload))
         t, p = pkt.type, pkt.payload
         if t == Cmd.STOP:
@@ -128,6 +138,7 @@ class NuAmpsSimulator(UsbTransport):
                 self._out += P.encode_info_reply(off, cnt, self.block[off:off + cnt])
 
     def _generate(self) -> None:
+        """Produce the next packets of the stream."""
         for _ in range(self.pending_errors):
             self._out += P.build_packet(Rx.ERROR, b"\x01")
         self.pending_errors = 0
@@ -141,6 +152,7 @@ class NuAmpsSimulator(UsbTransport):
             self.sample_index += 1
 
     def bulk_read(self, size: int, timeout_ms: int = 100) -> bytes:
+        """Return what the device has sent."""
         if not self._out and (self.streaming or self.pending_errors):
             self._generate()
         n = min(size, self.transfer_size, len(self._out))
@@ -149,9 +161,11 @@ class NuAmpsSimulator(UsbTransport):
         return data
 
     def close(self) -> None:
+        """Remember that the connection was closed."""
         self.closed = True
 
     @property
     def lcd_text(self) -> str:
+        """Text on the display."""
         inv = {v: k for k, v in enumerate(P.LCD_CHARMAP) if 0x21 <= k < 0x7F and v != 0x20}
         return "".join(chr(inv.get(b, 0x20)) for b in self.lcd).strip()

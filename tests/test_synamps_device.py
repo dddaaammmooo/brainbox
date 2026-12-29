@@ -1,3 +1,5 @@
+"""Tests of the SynAmps driver with simulated headboxes."""
+
 import contextlib
 import io
 import os
@@ -17,19 +19,24 @@ def amps_of(dev):
 
 
 class OpenTests(unittest.TestCase):
+    """Headboxes are opened correctly."""
+
     def test_sorted_by_port_and_eeprom_read(self):
+        """Headboxes are sorted by port and their EEPROM is read."""
         dev = SynAmpsDevice.simulated(3)
         self.assertEqual([hb.port_number for hb in dev.headboxes], [1, 2, 3])
         self.assertEqual(dev.headboxes[0].eeprom.description.digital_sn, "D001")
         self.assertTrue(all("64ch RT" in line for line in dev.info()))
 
     def test_usb1_rejected(self):
+        """A slow USB connection is an error."""
         with self.assertRaises(TransportError):
             SynAmpsDevice([MemoryTransport(SimulatedAmp(pipes=2))], settle_s=0)
         with self.assertRaises(TransportError):
             SynAmpsDevice([], settle_s=0)
 
     def test_eeprom_write_needs_confirm(self):
+        """The EEPROM is written only after confirmation."""
         dev = SynAmpsDevice.simulated(1)
         img = dev.headboxes[0].eeprom
         img.dc_gain = 11.0
@@ -43,7 +50,10 @@ class OpenTests(unittest.TestCase):
 
 
 class SessionTests(unittest.TestCase):
+    """Acquisition works."""
+
     def test_start_sequence_matches_driver(self):
+        """Starting sends the documented commands."""
         dev = SynAmpsDevice.simulated(2)
         dev.configure(rate=1000)
         dev.start()
@@ -65,6 +75,7 @@ class SessionTests(unittest.TestCase):
         self.assertFalse(a0.ring_enabled)
 
     def test_block_values_and_decimation(self):
+        """Samples are decimated and scaled."""
         dev = SynAmpsDevice.simulated(1)
         dev.configure([0, 5, 64, 68], rate=1000)
         dev.start()
@@ -85,6 +96,7 @@ class SessionTests(unittest.TestCase):
         dev.stop()
 
     def test_full_rate_and_ac(self):
+        """The full rate and AC coupling work."""
         dev = SynAmpsDevice.simulated(1)
         dev.configure([3], rate=20000, ac=True)
         dev.start()
@@ -97,6 +109,7 @@ class SessionTests(unittest.TestCase):
         dev.stop()
 
     def test_multi_headbox_ranges(self):
+        """Channels of several headboxes can be combined."""
         dev = SynAmpsDevice.simulated(3)
         dev.configure([150, 160], rate=500)                        # headbox 3 only
         self.assertEqual((dev.headboxes[0].setup.first_slot, dev.headboxes[0].setup.end_slot), (0, 1))
@@ -112,6 +125,7 @@ class SessionTests(unittest.TestCase):
             dev.configure([0], rate=123)
 
     def test_32_channel_restrictions(self):
+        """Headboxes with 32 channels do not offer the others."""
         system = SimulatedSystem()
         img = P.EepromImage(option=0)
         amp = system.add(SimulatedAmp(1, eeprom=img))
@@ -125,12 +139,13 @@ class SessionTests(unittest.TestCase):
             dev2.configure([0])
 
     def test_counter_error_recovers(self):
+        """Acquisition restarts after lost samples."""
         dev = SynAmpsDevice.simulated(1)
         dev.configure([0, 1], rate=10000)
         dev.start()
         dev.read()
         amps_of(dev)[0].drop_point_at = 1500
-        with self.assertLogs("compumedics.synamps.device", "WARNING"):
+        with self.assertLogs("acquisition.compumedics.synamps.device", "WARNING"):
             blk = dev.read()
         self.assertEqual(blk.counters[0], 1)                       # re-synchronised after reset
         amps_of(dev)[0].drop_point_at = 1100
@@ -139,6 +154,7 @@ class SessionTests(unittest.TestCase):
         dev.stop()
 
     def test_stream_generator(self):
+        """The generator yields the requested number of blocks."""
         dev = SynAmpsDevice.simulated(1)
         blocks = list(dev.stream(blocks=3))
         self.assertEqual(len(blocks), 3)
@@ -147,7 +163,10 @@ class SessionTests(unittest.TestCase):
 
 
 class ImpedanceTests(unittest.TestCase):
+    """Impedances are measured correctly."""
+
     def test_impedance_groups(self):
+        """The measured impedances are those of the simulator."""
         dev = SynAmpsDevice.simulated(2, rt_board=False)
         dev.configure([0, 33, 65, 68, 70], rate=10000)
         a0, a1 = amps_of(dev)
@@ -165,6 +184,7 @@ class ImpedanceTests(unittest.TestCase):
         self.assertFalse(dev.running)
 
     def test_unipolar_mode_only(self):
+        """One mode measures only the unipolar inputs."""
         dev = SynAmpsDevice.simulated(1)
         dev.configure([1, 64], rate=10000)
         z = dev.impedance(mode=1)
@@ -172,19 +192,24 @@ class ImpedanceTests(unittest.TestCase):
 
 
 class CliTests(unittest.TestCase):
+    """The command line works."""
+
     def run_cli(self, *argv):
+        """Run a command and return its result and output."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = main(["synamps", "--backend", "sim", *argv])
         return rc, out.getvalue()
 
     def test_info_and_list(self):
+        """The headboxes are listed and described."""
         rc, text = self.run_cli("--headboxes", "2", "info")
         self.assertEqual(rc, 0)
         self.assertIn("Headbox 2: Digital(PN:8548", text)
         self.assertEqual(self.run_cli("list")[0], 0)
 
     def test_stream_csv_and_eeprom(self):
+        """Samples and the EEPROM are written to files."""
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "out.csv")
             rc, _ = self.run_cli("stream", "-d", "0.25", "-c", "0-2,68", "-o", path)

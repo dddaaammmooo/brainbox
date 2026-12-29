@@ -7,15 +7,27 @@ All fields little-endian.
 """
 
 import math
+import socket
 import struct
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
 
-from ..common.net import ip_to_u32, u32_to_ip
 from .constants import MAGIC, DeviceModel, Opcode, Result, StatusFlags, Waveform
 
 HEADER = struct.Struct("<III")
 REPLY_HEADER = struct.Struct("<IIII")
+
+
+def ip_to_word(ip: str) -> int:
+    """IPv4 address as a number (10.0.0.1 = 0x0A000001). The Grael sends it
+    little-endian like every other field, so the address bytes are reversed on
+    the wire. The Neuvo differs: it keeps them in network order."""
+    return struct.unpack("!I", socket.inet_aton(ip))[0]
+
+
+def word_to_ip(value: int) -> str:
+    """Inverse of :func:`ip_to_word`."""
+    return socket.inet_ntoa(struct.pack("!I", value))
 
 
 class ProtocolError(ValueError):
@@ -25,10 +37,12 @@ class ProtocolError(ValueError):
 # --- commands ---------------------------------------------------------------
 
 def build_command(device_id: int, opcode: int, payload: bytes = b"") -> bytes:
+    """Build a command packet."""
     return HEADER.pack(MAGIC, device_id & 0xFFFFFFFF, opcode) + payload
 
 
 def cmd_get_status(device_id: int) -> bytes:
+    """Build the command that asks for the status."""
     return build_command(device_id, Opcode.GET_STATUS)
 
 
@@ -38,26 +52,31 @@ def cmd_read_prom(device_id: int, page: int) -> bytes:
 
 
 def cmd_write_prom(device_id: int, page: int, block: bytes) -> bytes:
+    """Build the command that writes one page of the non-volatile memory."""
     if len(block) > 512:
         raise ValueError("PROM block is at most 512 bytes")
     return build_command(device_id, Opcode.NONVOLATILE, struct.pack("<I", page) + block.ljust(512, b"\0"))
 
 
 def cmd_set_data_rate(device_id: int, master_rate: int, resp_impedance: bool = False) -> bytes:
+    """Build the command that sets the master rate in Hz."""
     return build_command(device_id, Opcode.SET_DATA_RATE, struct.pack("<II", master_rate, int(resp_impedance)))
 
 
 def cmd_set_waveform(device_id: int, mode: int, param: int = 0) -> bytes:
+    """Build the command that selects a test signal."""
     return build_command(device_id, Opcode.SET_WAVEFORM, struct.pack("<II", mode, param))
 
 
 def cmd_load_dac(device_id: int, table: bytes) -> bytes:
+    """Build the command that loads the waveform of the test signal."""
     if len(table) != 256:
         raise ValueError("DAC table must be exactly 256 bytes")
     return build_command(device_id, Opcode.LOAD_DAC, table)
 
 
 def cmd_set_leds(device_id: int, mask_lo: int, mask_hi: int) -> bytes:
+    """Build the command that lights the electrode LEDs."""
     return build_command(device_id, Opcode.SET_LEDS, struct.pack("<II", mask_lo, mask_hi))
 
 
@@ -77,7 +96,7 @@ def cmd_get_ip(device_id: int) -> bytes:
 def cmd_set_ip(device_id: int, ip: str, netmask: str, gateway: str = "0.0.0.0") -> bytes:
     """Set static IP; ip='0.0.0.0' selects DHCP on v2 hardware. Send as broadcast."""
     return build_command(device_id, Opcode.IP_ADDRESS,
-                         struct.pack("<III", ip_to_u32(ip), ip_to_u32(netmask), ip_to_u32(gateway)))
+                         struct.pack("<III", ip_to_word(ip), ip_to_word(netmask), ip_to_word(gateway)))
 
 
 # --- DAC test tables (regenerated, not copied) ------------------------------
@@ -96,6 +115,7 @@ def calibration_square_table() -> bytes:
 
 @dataclass
 class Reply:
+    """Answer to a command."""
     device_id: int
     opcode: int
     result: int
@@ -104,9 +124,11 @@ class Reply:
 
     @property
     def ok(self) -> bool:
+        """Whether the command succeeded."""
         return self.result == Result.OK
 
     def words(self) -> Tuple[int, ...]:
+        """Return the payload as 32-bit numbers."""
         n = len(self.payload) // 4
         return struct.unpack_from(f"<{n}I", self.payload)
 
@@ -137,6 +159,7 @@ class StatusInfo:
 
     @property
     def mode(self) -> str:
+        """What the device is doing: idle, raw, cooked, or test."""
         f = int(self.flags)
         if not f & 3:
             return "idle"
@@ -146,18 +169,22 @@ class StatusInfo:
 
     @property
     def dhcp(self) -> bool:
+        """Whether the address comes from a DHCP server."""
         return bool(self.flags & StatusFlags.DHCP)
 
     @property
     def oximeter_present(self) -> bool:
+        """Whether an oximeter is connected."""
         return bool(self.flags & StatusFlags.OXIMETER_PRESENT)
 
     @property
     def calibration_bad(self) -> bool:
+        """Whether the stored calibration is damaged."""
         return bool(self.flags & StatusFlags.CAL_DATA_BAD)
 
 
 def parse_status(reply: Reply) -> StatusInfo:
+    """Decode the answer to the status command."""
     d = reply.raw
     if len(d) < 0x38:
         raise ProtocolError(f"status reply too short ({len(d)} bytes)")
@@ -170,22 +197,24 @@ def parse_status(reply: Reply) -> StatusInfo:
         mac=":".join(f"{b:02X}" for b in mac),
         firmware_version=(fw >> 16, fw & 0xFFFF),
         firmware_build=build,
-        ip=u32_to_ip(ip), netmask=u32_to_ip(mask), gateway=u32_to_ip(gw),
-        stream_destination=u32_to_ip(dest) if flags & 3 else None,
+        ip=word_to_ip(ip), netmask=word_to_ip(mask), gateway=word_to_ip(gw),
+        stream_destination=word_to_ip(dest) if flags & 3 else None,
         flags=StatusFlags(flags & 0x3F),
         name=name,
     )
 
 
 def parse_ip_reply(reply: Reply) -> Tuple[str, str, str]:
+    """Return address, mask, and gateway."""
     w = reply.words()
     if len(w) < 3:
         raise ProtocolError("IpAd reply must carry 3 words")
-    return u32_to_ip(w[0]), u32_to_ip(w[1]), u32_to_ip(w[2])
+    return word_to_ip(w[0]), word_to_ip(w[1]), word_to_ip(w[2])
 
 
 @dataclass
 class PromPage3:
+    """Decoded content of memory page 3."""
     flags: int
     value: int
 
@@ -212,6 +241,7 @@ def parse_prom_reply(reply: Reply):
 
 @dataclass
 class Beacon:
+    """What a device says about itself in its broadcasts."""
     model: int
     device_id: int
     hardware_version: int
@@ -221,6 +251,7 @@ class Beacon:
 
     @property
     def model_name(self) -> str:
+        """Name of the model, which also depends on the hardware version."""
         try:
             m = DeviceModel(self.model)
         except ValueError:
@@ -237,7 +268,7 @@ class Beacon:
 
 def parse_beacon(data: bytes, source: Tuple[str, int] = ("0.0.0.0", 0)) -> Beacon:
     """A beacon is valid if it is at least 32 bytes long and has a known model
-    code. The IP at +0x14 is likely but unconfirmed."""
+    code."""
     if len(data) < 32:
         raise ProtocolError("beacon too short")
     model, dev, hw = struct.unpack_from("<III", data, 0)
@@ -245,12 +276,12 @@ def parse_beacon(data: bytes, source: Tuple[str, int] = ("0.0.0.0", 0)) -> Beaco
         raise ProtocolError(f"unknown model 0x{model:X}")
     ip, = struct.unpack_from("<I", data, 0x14)
     name = data[0x1C:0x1C + 100].split(b"\0", 1)[0].decode("utf-8", "replace")
-    return Beacon(model, dev, hw, u32_to_ip(ip), name, source)
+    return Beacon(model, dev, hw, word_to_ip(ip), name, source)
 
 
 def build_beacon(model: int, device_id: int, hw_version: int, ip: str, name: str) -> bytes:
     """Used by the simulator."""
-    body = struct.pack("<IIIIII", model, device_id, hw_version, 0, 0, ip_to_u32(ip)) + struct.pack("<I", 0)
+    body = struct.pack("<IIIIII", model, device_id, hw_version, 0, 0, ip_to_word(ip)) + struct.pack("<I", 0)
     return body + name.encode("utf-8")[:99] + b"\0"
 
 
@@ -259,15 +290,16 @@ def build_status_reply(device_id: int, info: StatusInfo, result: int = 0) -> byt
     mac = bytes(int(x, 16) for x in info.mac.split(":"))
     hw = (info.hardware_version[0] << 16) | info.hardware_version[1]
     fw = (info.firmware_version[0] << 16) | info.firmware_version[1]
-    dest = ip_to_u32(info.stream_destination or "0.0.0.0")
+    dest = ip_to_word(info.stream_destination or "0.0.0.0")
     body = REPLY_HEADER.pack(MAGIC, device_id, Opcode.GET_STATUS, result)
     body += struct.pack("<I", hw) + mac + b"\0\0" + struct.pack(
-        "<7I", fw, info.firmware_build, ip_to_u32(info.ip), ip_to_u32(info.netmask),
-        ip_to_u32(info.gateway), dest, int(info.flags))
+        "<7I", fw, info.firmware_build, ip_to_word(info.ip), ip_to_word(info.netmask),
+        ip_to_word(info.gateway), dest, int(info.flags))
     name = info.name.encode("utf-8")[:64] + b"\0"
     body += name.ljust((len(name) + 3) // 4 * 4, b"\0")
     return body
 
 
 def build_reply(device_id: int, opcode: int, result: int = 0, payload: bytes = b"") -> bytes:
+    """Build the answer to a command, for the simulator."""
     return REPLY_HEADER.pack(MAGIC, device_id, opcode, result) + payload

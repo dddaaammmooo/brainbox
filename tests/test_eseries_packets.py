@@ -1,3 +1,5 @@
+"""Tests of the packets, gap filling, and channel pipeline of the E-Series driver."""
+
 import struct
 import unittest
 
@@ -10,17 +12,22 @@ from acquisition.compumedics.eseries.stream import (Butterworth2, ChannelConfig,
 
 
 class CommandTests(unittest.TestCase):
+    """Commands have the documented layout."""
+
     def test_command_layout(self):
+        """The fields are little-endian and in the right order."""
         # four u16 (device id, command, p1, p2), 8 bytes, little-endian
         self.assertEqual(P.cmd_start(0x0107), bytes.fromhex("0701" "0300" "0002" "ffff"))
         self.assertEqual(len(P.cmd_set_gain(1, 2, 3)), 8)
 
     def test_round_trip(self):
+        """Commands survive decoding and encoding."""
         for raw in (P.cmd_start(7), P.cmd_set_gain(7, 44, 0x300), P.cmd_cal_signal(7, True),
                     P.cmd_impedance_mode(7, False), P.cmd_photic(7, 10)):
             self.assertEqual(P.parse_command(raw).encode(), raw)
 
     def test_parameters(self):
+        """Each command puts its parameters in the right place."""
         self.assertEqual(P.parse_command(P.cmd_cal_signal(1, True)).p1, 2)
         self.assertEqual(P.parse_command(P.cmd_cal_signal(1, False)).p1, 0)
         self.assertEqual(P.photic_period(10), 25)      # 0x200 / 20
@@ -32,18 +39,23 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(P.parse_command(P.cmd_start(1)).name, "START")
 
     def test_short_command_rejected(self):
+        """A command that is too short is an error."""
         with self.assertRaises(P.ProtocolError):
             P.parse_command(b"\x01\x00")
 
 
 class MappingTests(unittest.TestCase):
+    """Channels map to groups, words, and scales."""
+
     def test_data_group(self):
+        """The multicast group follows from the device number."""
         self.assertEqual(data_group(7), "234.6.0.7")
         self.assertEqual(data_group(0x1234), "234.6.18.52")
         with self.assertRaises(ValueError):
             data_group(0x10000)
 
     def test_ranges_and_gain_codes(self):
+        """Input ranges have the right gain codes."""
         self.assertEqual(range_index(0.512), 0)
         self.assertEqual(range_index(0.001), 9)
         self.assertEqual(range_index(140.0), 10)
@@ -51,6 +63,7 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(len(RANGE_TABLE), 14)
 
     def test_hardware_words(self):
+        """Channels are found at the right words."""
         self.assertEqual(hardware_word(0), 2)
         self.assertEqual(hardware_word(31), 33)
         self.assertEqual(hardware_word(32, range_index(0.016)), 34)   # narrow range
@@ -64,11 +77,13 @@ class MappingTests(unittest.TestCase):
         self.assertIsNone(hardware_input(44))
 
     def test_every_channel_maps_inside_packet(self):
+        """No channel lies outside of the packet."""
         self.assertEqual(NUM_CHANNELS, 62)
         for c in CHANNELS:
             self.assertLess(c.word(), 79)
 
     def test_scales(self):
+        """The scales follow from the input ranges."""
         self.assertEqual(channel_scale(0, range_index(0.016)), 5e-7)
         self.assertAlmostEqual(channel_scale(47), 70 / 32768)
         self.assertAlmostEqual(channel_scale(60), 1 / 32768)
@@ -76,7 +91,10 @@ class MappingTests(unittest.TestCase):
 
 
 class SamplePacketTests(unittest.TestCase):
+    """Sample packets are decoded correctly."""
+
     def test_round_trip(self):
+        """A built packet is decoded to the same values."""
         w77, w78 = P.encode_oximeter(72, 98, status=0, event=True)
         raw = P.build_sample_packet(9, 0xFFFE, list(range(-37, 37)), (5, w77, w78))
         self.assertEqual(len(raw), PACKET_MIN_SIZE)
@@ -87,10 +105,12 @@ class SamplePacketTests(unittest.TestCase):
         self.assertEqual(pkt.encode(), raw)
 
     def test_too_short(self):
+        """A packet that is too short is an error."""
         with self.assertRaises(P.ProtocolError):
             P.parse_sample_packet(bytes(157))
 
     def test_oximeter_decoding(self):
+        """Status, pulse, and saturation are decoded."""
         self.assertEqual(P.decode_ox_status(1 << 13), 3)
         self.assertEqual(P.decode_ox_status(1 << 10), 1)
         for b in (9, 11, 12):
@@ -102,6 +122,7 @@ class SamplePacketTests(unittest.TestCase):
             self.assertEqual(P.decode_ox_status(P.encode_oximeter(60, 95, st)[0]), st)
 
     def test_interpolation_matches_c_division(self):
+        """Interpolation rounds toward zero, as in C."""
         a = P.parse_sample_packet(P.build_sample_packet(1, 10, [0, 10, -10], (1, 2, 3)))
         b = P.parse_sample_packet(P.build_sample_packet(1, 13, [3, 20, -21], (4, 5, 6)))
         mid = P.interpolate(a, b, 3)
@@ -111,21 +132,27 @@ class SamplePacketTests(unittest.TestCase):
         self.assertTrue(all(m.interpolated for m in mid))
 
     def test_announcement(self):
+        """An announcement is decoded."""
         a = P.parse_announcement(P.build_announcement(0x0102, b"xyz"), ("10.0.0.5", 3456))
         self.assertEqual((a.device_id, a.address), (0x0102, "10.0.0.5"))
 
 
 def _pkt(seq, value=0):
+    """Return a packet in which all channels have the same value."""
     return P.parse_sample_packet(P.build_sample_packet(1, seq, [value] * 74))
 
 
 class GapFillerTests(unittest.TestCase):
+    """Lost packets are replaced."""
+
     def test_in_order(self):
+        """A complete stream passes unchanged."""
         g = GapFiller()
         out = [x for s in range(5) for x in g.push(_pkt(s), 1000 + 2 * s)]
         self.assertEqual([p.seq for p in out], list(range(5)))
 
     def test_short_gap_is_interpolated(self):
+        """A short gap is interpolated."""
         g = GapFiller()
         g.push(_pkt(1, 0), 1000)
         out = g.push(_pkt(4, 30), 1006)
@@ -133,6 +160,7 @@ class GapFillerTests(unittest.TestCase):
         self.assertEqual([p.words[2] for p in out], [10, 20, 30])
 
     def test_long_gap_is_zero_filled_by_time(self):
+        """A long gap is filled with zeros according to the time that passed."""
         g = GapFiller()
         g.push(_pkt(1), 1000)
         out = g.push(_pkt(200), 1500)          # 500 ms -> 256 samples
@@ -141,17 +169,20 @@ class GapFillerTests(unittest.TestCase):
         self.assertEqual(out[1].seq, 200)
 
     def test_sequence_wraps(self):
+        """The sequence number may wrap around."""
         g = GapFiller()
         g.push(_pkt(0xFFFF), 1000)
         self.assertEqual([p.seq for p in g.push(_pkt(0), 1002)], [0])
 
     def test_stall_drops_1024(self):
+        """Packets are dropped after a stall."""
         g = GapFiller()
         g.push(_pkt(1), 1000)
         self.assertEqual(g.push(_pkt(2), 1600), [])
         self.assertEqual(g.skip, 1024)
 
     def test_watchdog(self):
+        """The watchdog reports a stream that has stalled."""
         fired = []
         g = GapFiller(lambda: fired.append(1))
         for s in range(513):
@@ -160,7 +191,10 @@ class GapFillerTests(unittest.TestCase):
 
 
 class PipelineTests(unittest.TestCase):
+    """Channels are decimated and scaled."""
+
     def test_decimation_and_scale(self):
+        """Each channel gets its own rate and scale."""
         pipe = ChannelPipeline({0: ChannelConfig(512, 0.016), 45: ChannelConfig(16),
                                 46: ChannelConfig(16)})
         w77, w78 = P.encode_oximeter(61, 96)
@@ -178,14 +212,17 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(counts, {0: 64, 45: 2, 46: 2})
 
     def test_gap_emits_zeros(self):
+        """A gap yields zeros."""
         pipe = ChannelPipeline({1: ChannelConfig(256)})
         self.assertEqual(pipe.feed(Gap(4)), {1: [0.0, 0.0]})
 
     def test_rejects_bad_rate(self):
+        """A rate that the channel does not support is an error."""
         with self.assertRaises(ValueError):
             ChannelPipeline({58: ChannelConfig(512)})
 
     def test_lowpass_dc_gain_and_attenuation(self):
+        """The filter passes slow signals and attenuates fast ones."""
         f = Butterworth2(0.4 * 64)
         for _ in range(2000):
             y = f(1.0)

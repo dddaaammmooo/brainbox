@@ -20,6 +20,7 @@ from .constants import ANNOUNCE_GROUP, COMMAND_GROUP, PORT, RCVBUF, data_group
 
 
 def is_multicast(addr: str) -> bool:
+    """Tell whether an IPv4 address is a multicast address."""
     try:
         return ipaddress.IPv4Address(addr).is_multicast
     except ValueError:
@@ -41,9 +42,11 @@ class Endpoints:
     ttl: int = 1
 
     def data_for(self, device_id: int) -> Tuple[str, int]:
+        """Return the address to which a device sends its samples."""
         return self.data if self.data is not None else (data_group(device_id), PORT)
 
     def with_interface(self, interface: str) -> "Endpoints":
+        """Return a copy that uses another network interface."""
         return replace(self, interface=interface)
 
     @classmethod

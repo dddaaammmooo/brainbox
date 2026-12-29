@@ -7,6 +7,7 @@ from .constants import SAMPLE_RATES, SLOTS_PER_HEADBOX, ImpedanceMode, slot_name
 
 
 def register(subparsers) -> None:
+    """Add the ``synamps`` commands to the command line parser."""
     p = subparsers.add_parser("synamps", help="SynAmps2 / SynAmps RT (USB 2.0)")
     p.add_argument("--backend", choices=("auto", "win", "usb", "sim"), default="auto",
                    help="win = vendor USB driver (Windows), usb = pyusb, sim = built-in simulator")
@@ -52,6 +53,7 @@ def register(subparsers) -> None:
 
 
 def _channels(spec: str, headboxes: int):
+    """Parse a list of channels and ranges."""
     if spec == "all":
         return None
     out = []
@@ -65,6 +67,7 @@ def _channels(spec: str, headboxes: int):
 
 
 def _device(a):
+    """Open the device chosen on the command line."""
     from .device import SynAmpsDevice
     if a.backend == "sim":
         return SynAmpsDevice.simulated(a.headboxes, force_rt=a.force_rt, realtime=True)
@@ -72,6 +75,7 @@ def _device(a):
 
 
 def _list(a):
+    """List the connected headboxes."""
     if a.backend == "sim":
         print(f"{a.headboxes} simulated headbox(es)")
         return 0
@@ -93,6 +97,7 @@ def _list(a):
 
 
 def _firmware_info(a):
+    """Describe the firmware inside a driver file."""
     from .firmware import load_driver_file
     fw = load_driver_file(a.driver)
     d = fw.descriptors
@@ -108,6 +113,7 @@ def _firmware_info(a):
 
 
 def _load_firmware(a):
+    """Load the firmware into the headboxes that need it."""
     from .firmware import load_driver_file, load_usb
     n = load_usb(load_driver_file(a.driver), wait_s=a.wait)
     print(f"programmed {n} headbox(es)")
@@ -115,12 +121,14 @@ def _load_firmware(a):
 
 
 def _info(a):
+    """Print what the headboxes say about themselves."""
     with _device(a) as dev:
         for line in dev.info():
             print(line)
 
 
 def _eeprom(a):
+    """Save the EEPROM of a headbox to a file."""
     with _device(a) as dev:
         raw = dev.headboxes[a.headbox - 1].eeprom.pack()
     with open(a.output, "wb") as f:
@@ -129,6 +137,7 @@ def _eeprom(a):
 
 
 def _stream(a):
+    """Write samples as CSV."""
     out = open(a.output, "w", newline="") if a.output else sys.stdout
     w = csv.writer(out)
     with _device(a) as dev:
@@ -143,6 +152,7 @@ def _stream(a):
 
 
 def _impedance(a):
+    """Print the impedance of each electrode."""
     with _device(a) as dev:
         dev.configure(_channels(a.channels, len(dev.headboxes)), rate=1000)
         z = dev.impedance(ImpedanceMode[a.mode.upper()], restart=False)

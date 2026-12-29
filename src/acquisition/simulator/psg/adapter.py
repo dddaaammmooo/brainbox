@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,12 +13,15 @@ from ...types import (
     ChannelConfig,
     ChannelInfo,
     DeviceCapabilities,
-    DeviceConnectionError,
+    DeviceTimeoutError,
+    OximeterStatus,
     SampleBlock,
-    TriggerEvent,
 )
 
-BLOCKS_PER_SECOND: int = 16
+BLOCKS_PER_SECOND: int = 16  # so each block lasts 62.5 ms
+MASTER_RATES: tuple[int, ...] = (256, 512, 1024, 2048)  # Hz
+SYNC_PULSE_S: tuple[float, float] = (10.0, 10.25)  # start and end of the pulse on the trigger input
+BUTTON_PRESS_S: float = 20.0  # start of the one block in which the patient button is down
 
 
 def _build_simulator_capabilities() -> DeviceCapabilities:
@@ -66,7 +68,7 @@ def _build_simulator_capabilities() -> DeviceCapabilities:
         vendor="Simulator",
         model="PSG-Synthetic",
         channels=ch_map,
-        supported_rates=(256, 512, 1024, 2048),
+        supported_rates=MASTER_RATES,
         supports_impedance=True,
         blocks_per_second=BLOCKS_PER_SECOND,
         serial="SIM-0001",
@@ -80,14 +82,20 @@ class SimulatedPSGAdapter(BaseAcquisitionDevice):
       * EEG with Alpha-dominant wake (0-30 s) transitioning to Delta + sleep spindles (30+ s)
       * Airflow/Pressure breathing with two apnea windows and delayed SpO2 desaturations
       * ECG QRS complexes (~64 bpm), Leg EMG periodic limb movement bursts, and body position shifts
-      * 16 Hz excitation response when impedance mode is active
+      * One pulse on the trigger input and one press of the patient button
+      * 16 Hz excitation response on every electrode when impedance mode is active
+
+    Every acquisition plays the same traces from the beginning.
+
+    Attributes:
+        realtime: Whether blocks are delivered at the pace of a live device instead of at once.
     """
 
     def __init__(self, realtime: bool = False, seed: int = 42) -> None:
         """Initialize the synthetic PSG simulator.
 
         Args:
-            realtime: When ``True``, sleeps 1/16 s per block to match live cadence.
+            realtime: When ``True``, delivers 16 blocks per second to match live cadence.
             seed: Random number generator seed for deterministic test output.
         """
         super().__init__()
@@ -95,8 +103,7 @@ class SimulatedPSGAdapter(BaseAcquisitionDevice):
         self._seed = seed
         self._rng = np.random.default_rng(seed)
         self._caps = _build_simulator_capabilities()
-        self._connected = False
-        self._seq = 0
+        self._started_s = 0.0
         self._t_cursor = 0.0
 
     @property
@@ -104,68 +111,64 @@ class SimulatedPSGAdapter(BaseAcquisitionDevice):
         """Return the simulator's :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
-        """Reset simulator clocks and mark the virtual device connected."""
-        self._connected = True
-        self._seq = 0
-        self._t_cursor = 0.0
-        self._rng = np.random.default_rng(self._seed)
-
-    def disconnect(self) -> None:
-        """Stop virtual acquisition and mark the simulator disconnected."""
-        self._acquiring = False
-        self._impedance_enabled = False
-        self._connected = False
-
     def _apply_hardware_config(self, channels: list[ChannelConfig]) -> None:
         """No-op hardware configuration hook for the virtual simulator."""
 
     def _set_hardware_impedance(self, enable: bool) -> None:
-        """Validate connection state before toggling synthetic impedance mode."""
-        if not self._connected:
-            raise DeviceConnectionError("Simulator is not connected")
+        """No-op hook: :meth:`_synthesize` follows the state kept by the base class."""
+
+    def _start_hardware_stream(self) -> None:
+        """Rewind the synthetic traces to their beginning."""
+        self._rng = np.random.default_rng(self._seed)
+        self._t_cursor = 0.0
+        self._started_s = time.monotonic()
 
     def _read_raw_block(self, timeout_s: float) -> SampleBlock:
         """Generate the next 1/16th-second synthetic multi-channel :class:`SampleBlock`."""
-        if not self._connected:
-            raise DeviceConnectionError("Simulator is not connected")
-        if self.realtime:
-            time.sleep(1.0 / BLOCKS_PER_SECOND)
-
-        block_dur = 1.0 / BLOCKS_PER_SECOND
         t0 = self._t_cursor
-        self._t_cursor += block_dur
-        self._seq += 1
+        t1 = t0 + 1.0 / BLOCKS_PER_SECOND
+        if self.realtime:
+            wait_s = self._started_s + t1 - time.monotonic()
+            time.sleep(min(max(0.0, wait_s), timeout_s))
+            if wait_s > timeout_s:
+                raise DeviceTimeoutError("The next simulated block is not due yet")
+        self._t_cursor = t1
 
-        active = [c for c in self._configs if c.enabled and c.sample_rate > 0]
-        max_rate = max((c.sample_rate for c in active), default=256)
-        ch_data: dict[int, Any] = {}
-        for cfg in active:
-            n = max(1, cfg.sample_rate // BLOCKS_PER_SECOND)
-            t = t0 + np.arange(n, dtype=np.float64) / cfg.sample_rate
-            ch_data[cfg.channel_id] = self._synthesize(cfg.channel_id, t)
-
-        triggers: list[TriggerEvent] = []
-        if self._seq == 160:
-            triggers.append(TriggerEvent(timestamp_ms=int(t0 * 1000), value=1, label="SyncPulse"))
-
-        return SampleBlock(
-            sequence=self._seq,
-            timestamp_s=t0,
-            sample_rate=max_rate,
-            channels=ch_data,
-            patient_button=(self._seq == 320),
-            triggers=triggers,
+        fastest = max(cfg.sample_rate for cfg in self._configs)
+        master_rate = next(rate for rate in MASTER_RATES if rate >= fastest)
+        channels = {}
+        for cfg in self._configs:
+            t = t0 + np.arange(cfg.sample_rate // BLOCKS_PER_SECOND) / cfg.sample_rate
+            x = self._synthesize(cfg.channel_id, t)
+            if cfg.input_range is not None:
+                x = x.clip(-cfg.input_range, cfg.input_range)
+            channels[cfg.channel_id] = x
+        return self._make_block(
+            channels,
+            master_rate,
+            master_rate // BLOCKS_PER_SECOND,
+            dropped=0,
+            markers=[(0, 1, "SyncPulse")] if t0 == SYNC_PULSE_S[0] else [],
+            patient_button=t0 == BUTTON_PRESS_S,
+            timestamp_s=self._started_s + t0,
         )
 
     def _synthesize(self, cid: int, t: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Synthesize physiological waveform values for channel ``cid`` at timestamps ``t``."""
+        """Synthesize physiological waveform values for channel ``cid`` at timestamps ``t``.
+
+        Args:
+            cid: Channel ID as in :attr:`capabilities`.
+            t: Sample times in seconds since the start of acquisition.
+
+        Returns:
+            One value per time, in the unit of the channel.
+        """
         noise = self._rng.normal(0.0, 1.0, size=t.size)
+        if self._impedance_enabled and self._caps.channels[cid].supports_impedance:
+            z_ohms = 3500.0 + (cid % 10) * 500.0
+            v_peak = z_ohms * self.IMPEDANCE_TONE_CURRENT_A * np.sqrt(2.0)
+            return v_peak * np.sin(2.0 * np.pi * self.IMPEDANCE_TONE_HZ * t) + 1e-6 * noise
         if cid <= 22:
-            if self._impedance_enabled:
-                z_ohms = 3500.0 + (cid % 10) * 500.0
-                v_peak = z_ohms * 1.0e-6 * np.sqrt(2.0)
-                return v_peak * np.sin(2.0 * np.pi * 16.0 * t) + 1e-6 * noise
             is_deep = (t >= 30.0).astype(np.float64)
             alpha = (1.0 - 0.7 * is_deep) * 35e-6 * np.sin(2.0 * np.pi * 10.0 * t + cid * 0.2)
             delta = (0.2 + 0.8 * is_deep) * 75e-6 * np.sin(2.0 * np.pi * 2.0 * t)
@@ -184,7 +187,9 @@ class SimulatedPSGAdapter(BaseAcquisitionDevice):
         if cid == 52:
             return np.where(t < 45.0, float(BodyPosition.SUPINE), float(BodyPosition.LEFT))
         if cid == 55:
-            return np.ones(t.size, dtype=np.float64)
+            return np.full(t.size, float(OximeterStatus.GOOD))
+        if cid == 76:
+            return ((t >= SYNC_PULSE_S[0]) & (t < SYNC_PULSE_S[1])).astype(np.float64)
         if cid == 57:
             phase = np.mod(t, 0.9375)
             qrs = 1.5e-3 * np.exp(-0.5 * ((phase - 0.20) / 0.012) ** 2)

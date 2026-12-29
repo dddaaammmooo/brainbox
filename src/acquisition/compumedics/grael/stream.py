@@ -28,6 +28,7 @@ _TAIL = struct.Struct("<i4i")
 
 @dataclass
 class Frame:
+    """One sample of all channels."""
     seq: int
     floats: tuple        # channels 0..55
     status: int          # word 58
@@ -36,12 +37,14 @@ class Frame:
 
     @classmethod
     def decode(cls, raw: bytes) -> "Frame":
+        """Decode the bytes of one frame."""
         seq, = struct.unpack_from("<I", raw, 4)
         floats = _FLOATS.unpack_from(raw, 8)
         status, *ints = _TAIL.unpack_from(raw, STATUS_WORD * 4)
         return cls(seq, floats, status, tuple(ints), raw)
 
     def value(self, channel_id: int) -> float:
+        """Return the value of one channel."""
         if channel_id < NUM_FLOAT_CHANNELS:
             return self.floats[channel_id]
         if channel_id < NUM_HW_CHANNELS:
@@ -49,6 +52,7 @@ class Frame:
         raise IndexError(channel_id)
 
     def as_dict(self, channel_ids: Optional[Sequence[int]] = None) -> Dict[str, float]:
+        """Return the values by channel name."""
         ids = range(NUM_HW_CHANNELS) if channel_ids is None else channel_ids
         return {CHANNELS[i].name: self.value(i) for i in ids}
 
@@ -67,10 +71,12 @@ class FrameParser:
     frame is released one frame late."""
 
     def __init__(self):
+        """Start with an empty buffer."""
         self._buf = bytearray()
         self.discarded_bytes = 0
 
     def feed(self, data: bytes) -> List[Frame]:
+        """Accept received bytes and return the complete frames, skipping damaged data."""
         self._buf += data
         out: List[Frame] = []
         while True:
@@ -101,6 +107,7 @@ class StreamClient:
 
     def __init__(self, address: str, port: int = STREAM_PORT,
                  idle_timeout: float = STREAM_IDLE_TIMEOUT_S):
+        """Remember the address; :meth:`connect` opens the connection."""
         self.address = address
         self.port = port
         self.idle_timeout = idle_timeout
@@ -111,10 +118,12 @@ class StreamClient:
         self._sock: Optional[socket.socket] = None
 
     def connect(self) -> None:
+        """Connect to the device."""
         self._sock = socket.create_connection((self.address, self.port), timeout=self.idle_timeout)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 22)
 
     def frames(self, duration: Optional[float] = None) -> Iterator[Frame]:
+        """Yield frames for ``duration`` seconds, or until the stream ends."""
         if self._sock is None:
             self.connect()
         end = None if duration is None else time.monotonic() + duration
@@ -136,6 +145,7 @@ class StreamClient:
                 yield fr
 
     def close(self) -> None:
+        """Close the connection."""
         if self._sock is not None:
             try:
                 self._sock.shutdown(socket.SHUT_RDWR)

@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from acquisition import ChannelConfig, create_device, list_drivers
+from acquisition import ChannelConfig, SampleBlock, create_device, list_drivers
 from acquisition.biosemi.activetwo import BIOSEMI_LSB_VOLTS, decode_biosemi_block
 from acquisition.brainvision.rda import encode_rda_data32, encode_rda_start
 from acquisition.freeeeg.freeeeg32 import decode_freeeeg32_frame, encode_freeeeg32_frame
@@ -19,6 +19,7 @@ from acquisition.interaxon.muse import decode_muse_eeg_packet, encode_muse_eeg_p
 from acquisition.mentalab.explore import decode_explore_packet, encode_explore_packet
 from acquisition.openbci.cyton import decode_openbci_packet, encode_openbci_packet
 from acquisition.plux.bitalino import decode_bitalino_frame, encode_bitalino_frame
+from acquisition.types import DeviceConfigurationError
 
 
 def test_all_17_drivers_registered() -> None:
@@ -66,6 +67,7 @@ def test_brainvision_rda_loopback_tcp() -> None:
     data_pkt = encode_rda_data32(block_num=1, samples_ch_by_pt=data_mat, markers=[(5, 1, "S 1")])
 
     def _serve() -> None:
+        """Send the prepared messages to one client."""
         conn, _ = srv.accept()
         with conn:
             conn.sendall(start_pkt + data_pkt)
@@ -102,6 +104,7 @@ def test_biosemi_activetwo_loopback_tcp() -> None:
         raw_bytes += (-1000).to_bytes(3, "little", signed=True)
 
     def _serve() -> None:
+        """Send the prepared samples to one client."""
         conn, _ = srv.accept()
         with conn:
             conn.sendall(bytes(raw_bytes))
@@ -146,6 +149,7 @@ def test_openbci_cyton_loopback_tcp() -> None:
     received_cmds = bytearray()
 
     def _serve() -> None:
+        """Receive the start command and send the prepared packets."""
         conn, _ = srv.accept()
         with conn:
             cmd = conn.recv(16)
@@ -166,6 +170,99 @@ def test_openbci_cyton_loopback_tcp() -> None:
         srv.close()
         t.join(timeout=2.0)
     assert b"b" in received_cmds
+
+
+def _read_cyton_blocks(stream: bytes, n_blocks: int = 1, **options: Any) -> list[SampleBlock]:
+    """Serve ``stream`` over loopback TCP and read it back through the Cyton adapter."""
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+
+    def _serve() -> None:
+        """Send the prepared stream to one client."""
+        conn, _ = srv.accept()
+        with conn:
+            conn.recv(16)
+            conn.sendall(stream)
+            conn.recv(16)
+
+    t = threading.Thread(target=_serve, daemon=True)
+    t.start()
+    try:
+        dev = create_device("openbci/cyton", tcp_host="127.0.0.1", tcp_port=srv.getsockname()[1], **options)
+        with dev:
+            rate = dev.capabilities.supported_rates[0]
+            dev.configure([ChannelConfig(i, c.name, rate) for i, c in dev.capabilities.channels.items()])
+            dev.start_acquisition()
+            return [dev.read_block(apply_dsp=False) for _ in range(n_blocks)]
+    finally:
+        srv.close()
+        t.join(timeout=2.0)
+
+
+def _cyton_packet(n: int, daisy: bool = False) -> bytes:
+    """Encode packet ``n``; its channels hold ``n`` uV plus 0.1 uV per (1-based) channel number."""
+    first = 9 if daisy and n % 2 == 0 else 1
+    return encode_openbci_packet(n, (n + 0.1 * np.arange(first, first + 8)) * 1e-6)
+
+
+def test_openbci_daisy_pairs_packets_into_16_channels() -> None:
+    """Even packets fill channels 9-16 and odd packets channels 1-8, across counter wrap."""
+    stream = b"".join(_cyton_packet(n % 256, daisy=True) for n in range(280))
+    blk1, blk2 = _read_cyton_blocks(stream, n_blocks=2, daisy=True, samples_per_block=70)
+    assert blk1.sample_rate == 125 and sorted(blk1.channels) == list(range(16))
+    pairs = np.arange(140) % 128
+    for ch in range(16):
+        got = np.concatenate([blk1.channels[ch], blk2.channels[ch]])
+        counter = 2 * pairs + (1 if ch < 8 else 0)
+        assert np.allclose(got, (counter + 0.1 * (ch + 1)) * 1e-6, atol=2e-8)
+    assert blk2.metadata == {"dropped_samples": 0, "dropped_samples_total": 0}
+
+
+@pytest.mark.parametrize(
+    ("lost", "expected_pairs"),
+    [
+        ({4}, [0, 1, 3, 4]),  # Daisy half lost
+        ({5}, [0, 1, 3, 4]),  # board half lost
+        ({3, 4}, [0, 3, 4, 5]),  # halves of adjacent pairs must not be merged
+        ({0}, [1, 2, 3, 4]),  # stream joined mid-pair
+    ],
+)
+def test_openbci_daisy_lost_packet_drops_whole_pair(lost: set[int], expected_pairs: list[int]) -> None:
+    """A lost half discards its pair without misaligning later samples."""
+    stream = b"".join(_cyton_packet(n, daisy=True) for n in range(14) if n not in lost)
+    (blk,) = _read_cyton_blocks(stream, daisy=True, samples_per_block=4)
+    pairs = np.array(expected_pairs)
+    assert np.allclose(blk.channels[0], (2 * pairs + 1.1) * 1e-6, atol=2e-8)
+    assert np.allclose(blk.channels[8], (2 * pairs + 0.9) * 1e-6, atol=2e-8)
+    assert blk.metadata["dropped_samples"] == pairs[-1] - pairs[0] - 3
+
+
+def test_openbci_daisy_rejects_wifi_shield_framing() -> None:
+    """Repeated sample numbers mean a different pairing scheme and must not be misread."""
+    stream = b"".join(_cyton_packet(n // 2) for n in range(8))
+    with pytest.raises(DeviceConfigurationError, match="Wi-Fi Shield"):
+        _read_cyton_blocks(stream, daisy=True, samples_per_block=2)
+
+
+def test_openbci_cyton_reports_dropped_samples() -> None:
+    """Counter gaps, including across the 255 -> 0 wrap, are reported per block and in total."""
+    counters = [250, 251, 254, 255, 1, 2, 3, 4]
+    blk1, blk2 = _read_cyton_blocks(
+        b"".join(_cyton_packet(n) for n in counters), n_blocks=2, samples_per_block=4
+    )
+    assert blk1.metadata == {"dropped_samples": 2, "dropped_samples_total": 2}
+    assert blk2.metadata == {"dropped_samples": 1, "dropped_samples_total": 3}
+
+
+def test_openbci_cyton_resyncs_after_truncated_packet() -> None:
+    """Lost bytes cost only the damaged packet, even with ``0xA0`` inside the payload."""
+    truncated = bytearray(_cyton_packet(1)[:20])
+    truncated[10] = 0xA0
+    stream = _cyton_packet(0) + bytes(truncated) + _cyton_packet(2) + _cyton_packet(3)
+    (blk,) = _read_cyton_blocks(stream, samples_per_block=3)
+    assert np.allclose(blk.channels[0], np.array([0.1, 2.1, 3.1]) * 1e-6, atol=2e-8)
+    assert blk.metadata["dropped_samples"] == 1
 
 
 def test_direct_binary_codecs_roundtrip() -> None:
@@ -216,19 +313,26 @@ def test_universal_lsl_and_brainflow_adapters() -> None:
     """Verify LSLInletAdapter and BrainFlowAdapter with injected mock backends."""
 
     class _MockLSLInfo:
+        """Description of an LSL stream."""
+
         def name(self) -> str:
+            """Return the name of the stream."""
             return "LabEEG"
 
         def channel_count(self) -> int:
+            """Return the number of channels."""
             return 2
 
         def nominal_srate(self) -> float:
+            """Return the sampling rate."""
             return 256.0
 
         def source_id(self) -> str:
+            """Return the identifier of the source."""
             return "lsl-001"
 
         def as_xml(self) -> str:
+            """Return the channel labels and units as XML."""
             return (
                 "<info><desc><channels>"
                 "<channel><label>C3</label><unit>V</unit><type>EEG</type></channel>"
@@ -237,10 +341,14 @@ def test_universal_lsl_and_brainflow_adapters() -> None:
             )
 
     class _MockInlet:
+        """An LSL inlet without a network."""
+
         def info(self) -> _MockLSLInfo:
+            """Return the description of the stream."""
             return _MockLSLInfo()
 
         def pull_chunk(self, timeout: float = 1.0, max_samples: int = 16) -> tuple[list[list[float]], list[float]]:
+            """Return a few samples with their times."""
             return ([[1e-5, -1e-5]] * max_samples, [100.0 + i / 256.0 for i in range(max_samples)])
 
     lsl_dev = create_device("lsl/inlet", inlet=_MockInlet(), chunk_samples=16)
@@ -252,16 +360,22 @@ def test_universal_lsl_and_brainflow_adapters() -> None:
         assert np.allclose(blk.channels[0], 1e-5)
 
     class _MockBrainFlowBoard:
+        """A BrainFlow board without hardware."""
+
         def prepare_session(self) -> None:
+            """Do nothing."""
             pass
 
         def start_stream(self) -> None:
+            """Do nothing."""
             pass
 
         def stop_stream(self) -> None:
+            """Do nothing."""
             pass
 
         def get_board_data(self, n: int) -> np.ndarray:
+            """Return samples in the layout of BrainFlow."""
             # BrainFlow returns microvolts (50 uV -> 5e-5 V)
             return np.full((2, n), 50.0, dtype=np.float64)
 

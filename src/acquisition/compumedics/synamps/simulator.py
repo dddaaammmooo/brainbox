@@ -22,6 +22,7 @@ from . import packets as P
 
 
 def default_eeprom(port: int, rt_board: bool = True) -> P.EepromImage:
+    """Return an EEPROM with plausible content."""
     desc = P.Description(fw_rev="21", analog_pn="8547", analog_sn=f"A{port:03d}", analog_rev="C1",
                          digital_pn="8548" if rt_board else "7720", digital_sn=f"D{port:03d}",
                          digital_rev="B2", led_pn="8549", led_sn=f"L{port:03d}", led_rev="A0")
@@ -34,15 +35,18 @@ class SimulatedSystem:
     """Shared acquisition sync between amps (the 'acquisition synchronization cable')."""
 
     def __init__(self):
+        """Start without headboxes."""
         self.amps: List["SimulatedAmp"] = []
         self.lock = threading.RLock()
 
     def add(self, amp: "SimulatedAmp") -> "SimulatedAmp":
+        """Add a headbox."""
         amp.system = self
         self.amps.append(amp)
         return amp
 
     def start_all(self) -> None:
+        """Start all configured headboxes at the same moment."""
         with self.lock:
             t0 = time.monotonic()
             for a in self.amps:
@@ -51,9 +55,12 @@ class SimulatedSystem:
 
 
 class SimulatedAmp:
+    """A headbox in software."""
+
     def __init__(self, port_number: int = 0, eeprom: Optional[P.EepromImage] = None,
                  rt_board: bool = True, pipes: int = 4, stale_fifo_bytes: int = 3 * 0x800 + 100,
                  realtime: bool = False):
+        """Set up the state and the EEPROM."""
         self.port_number = port_number
         self.eeprom_raw = (eeprom or default_eeprom(port_number, rt_board)).pack()
         self.pipes = pipes
@@ -82,6 +89,7 @@ class SimulatedAmp:
 
     # --- EP0 ----------------------------------------------------------------
     def vendor_in(self, request: int, value: int, index: int, length: int) -> bytes:
+        """Answer a vendor request that reads."""
         if index != VENDOR_INDEX:
             return b""
         if request == VendorRequest.PORT_NUMBER:
@@ -91,6 +99,7 @@ class SimulatedAmp:
         return b""
 
     def vendor_out(self, request: int, value: int, index: int, data: bytes) -> int:
+        """Carry out a vendor request that writes."""
         if request == VendorRequest.EEPROM and index == VENDOR_INDEX:
             if len(data) == EEPROM_ERASE_SIZE and not any(data):
                 self.eeprom_raw = bytes(EEPROM_IMAGE_SIZE)
@@ -101,10 +110,12 @@ class SimulatedAmp:
 
     @property
     def eeprom(self) -> P.EepromImage:
+        """Decoded EEPROM."""
         return P.EepromImage.unpack(self.eeprom_raw)
 
     # --- bulk OUT -------------------------------------------------------------
     def handle_packet(self, pkt: bytes) -> None:
+        """Carry out one command packet."""
         with self._lock:
             self.packets.append(bytes(pkt))
             if pkt[0] == 4 and pkt[1] == 0 and pkt[3] == 0:
@@ -141,6 +152,7 @@ class SimulatedAmp:
 
     # --- bulk IN (FIFO flush) ---------------------------------------------------
     def bulk_read(self, size: int) -> bytes:
+        """Return bytes from the FIFO."""
         with self._lock:
             out = bytes(self.fifo[:size])
             del self.fifo[:size]
@@ -148,12 +160,14 @@ class SimulatedAmp:
 
     # --- stream ring --------------------------------------------------------------
     def _begin(self, t0: float) -> None:
+        """Begin to produce samples at the given time."""
         self.acquiring = True
         self._next = 1
         self._ring = bytearray()
         self._t0 = t0
 
     def _tone_on(self, slot: int) -> bool:
+        """Tell whether the impedance tone reaches an input."""
         if not any(self.mask):
             return False
         if slot < 64:
@@ -163,10 +177,12 @@ class SimulatedAmp:
         return False
 
     def _default_trigger(self, n: int, rate: int) -> int:
+        """Return the trigger code at sample ``n``."""
         half = max(1, rate // 2)
         return (n // half) % 255 + 1 if n % half < 10 else 0
 
     def _default_signal(self, slot: int, n: int, rate: int) -> int:
+        """Return the signal of an input at sample ``n`` in counts."""
         return int(1000 * math.sin(2 * math.pi * 10 * n / rate + slot * 0.1)) + slot * 10
 
     def _tone_counts(self, slot: int) -> float:
@@ -178,6 +194,7 @@ class SimulatedAmp:
         return a_uvpp / 2.0 / res
 
     def _generate(self, count: int) -> None:
+        """Produce samples."""
         s = self.setup
         rate = s.hardware_rate or 10000
         tones = {slot: self._tone_counts(slot) for slot in range(s.first_slot, s.end_slot) if self._tone_on(slot)}
@@ -200,6 +217,7 @@ class SimulatedAmp:
         self._ring += out
 
     def stream_available(self) -> int:
+        """Return the number of bytes that are ready, in real time if wanted."""
         with self._lock:
             if self.acquiring and self.ring_enabled and self.setup is not None:
                 rate = self.setup.hardware_rate or 10000
@@ -212,6 +230,7 @@ class SimulatedAmp:
             return len(self._ring)
 
     def read_stream(self, size: int) -> bytes:
+        """Return stream data."""
         with self._lock:
             out = bytes(self._ring[:size])
             del self._ring[:size]
@@ -219,6 +238,7 @@ class SimulatedAmp:
 
     # --- helpers for tests -----------------------------------------------------------
     def control_ops(self) -> List[int]:
+        """Control operations received so far."""
         return [p[2] for p in self.packets if p[0] == 4 and p[1] == 0 and p[3] == 0]
 
 

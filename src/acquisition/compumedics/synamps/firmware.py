@@ -35,6 +35,7 @@ ControlWrite = Callable[[int, int, int, int, bytes], int]   # (bmRequestType, bR
 
 
 class FirmwareError(ValueError):
+    """The file does not contain usable firmware."""
     pass
 
 
@@ -78,6 +79,7 @@ def _pe_text(data: bytes) -> Optional[Tuple[int, int, int]]:
 
 
 def _plausible_calls(data: bytes) -> int:
+    """Count the calls whose targets lie inside the program code."""
     t = _pe_text(data)
     if t is None:
         return 0
@@ -100,6 +102,7 @@ def normalise_driver(data: bytes) -> bytes:
 # --- record arrays ---------------------------------------------------------------------------
 
 def _record_at(data: bytes, off: int) -> Optional[Tuple[int, int, int, bytes]]:
+    """Decode the firmware record at a position, or return ``None``."""
     if off + RECORD_SIZE > len(data):
         return None
     ln, pad, addr, typ = struct.unpack_from("<BBHB", data, off)
@@ -111,6 +114,7 @@ def _record_at(data: bytes, off: int) -> Optional[Tuple[int, int, int, bytes]]:
 
 
 def parse_records(data: bytes, offset: int) -> List[Record]:
+    """Decode the records from a position up to the end record."""
     out: List[Record] = []
     off = offset
     while True:
@@ -147,6 +151,7 @@ def find_record_arrays(data: bytes, min_records: int = 8) -> List[Tuple[int, Lis
 
 
 def image_of(records: List[Record]) -> bytes:
+    """Return the memory that the records describe."""
     mem: Dict[int, int] = {}
     for addr, _t, payload in records:
         for i, b in enumerate(payload):
@@ -163,17 +168,20 @@ def image_of(records: List[Record]) -> bytes:
 
 @dataclass
 class Endpoint:
+    """One USB endpoint."""
     address: int
     attributes: int
     max_packet: int
 
     @property
     def is_in(self) -> bool:
+        """Whether the endpoint sends to the host."""
         return bool(self.address & 0x80)
 
 
 @dataclass
 class FirmwareDescriptors:
+    """USB descriptors inside the firmware."""
     vendor_id: int
     product_id: int
     bcd_usb: int
@@ -191,6 +199,7 @@ class FirmwareDescriptors:
 
 
 def parse_descriptors(image: bytes) -> FirmwareDescriptors:
+    """Find the USB descriptors in a memory image."""
     dev = None
     for i in range(len(image) - 18):
         if image[i] == 0x12 and image[i + 1] == 0x01 and image[i + 3] in (1, 2) and image[i + 7] in (8, 16, 32, 64):
@@ -237,6 +246,7 @@ def parse_descriptors(image: bytes) -> FirmwareDescriptors:
 
 @dataclass
 class SynAmpsFirmware:
+    """The two programs that a headbox needs."""
     loader: List[Record]
     main: List[Record]
     loader_offset: int
@@ -245,6 +255,7 @@ class SynAmpsFirmware:
 
     @property
     def descriptors(self) -> FirmwareDescriptors:
+        """USB descriptors of the main program."""
         return parse_descriptors(image_of(self.main))
 
 
@@ -271,6 +282,7 @@ def extract_firmware(driver: bytes) -> SynAmpsFirmware:
 
 
 def load_driver_file(path: str) -> SynAmpsFirmware:
+    """Read the firmware from a driver file of the vendor."""
     with open(path, "rb") as f:
         return extract_firmware(f.read())
 

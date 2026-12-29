@@ -33,8 +33,11 @@ log = logging.getLogger(__name__)
 
 
 class SiestaDevice:
+    """One Siesta: settings, montage, and samples."""
+
     def __init__(self, host: str, serial: int, register_port: int = REGISTER_PORT, bind: str = "",
                  timeout: float = 5.0, retries: int = 3, heartbeat_interval: float = 5.0):
+        """Remember how to reach the device; :meth:`connect` opens the link."""
         self.link = SiestaLink(host, serial, register_port, bind, timeout, retries, heartbeat_interval)
         self.status: Optional[P.GlobalStatus] = None
         self.disk: Optional[P.DiskInfo] = None
@@ -43,10 +46,12 @@ class SiestaDevice:
 
     @property
     def serial(self) -> int:
+        """Serial number of the device."""
         return self.link.serial
 
     # --- lifecycle --------------------------------------------------------
     def connect(self, read_montage: bool = True) -> "SiestaDevice":
+        """Register with the device and read its status and montage."""
         self.link.open()
         self.link.register()
         self.status = self.global_status()
@@ -70,21 +75,26 @@ class SiestaDevice:
             self.link.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.connect()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()
 
     # --- simple requests --------------------------------------------------
     def global_status(self) -> P.GlobalStatus:
+        """Ask for the status."""
         st = P.parse_global_status(self.link.request(P.cmd_global_status(self.serial), Opcode.GLOBAL_STATUS))
         self.status = st
         return st
 
     def disk_info(self) -> P.DiskInfo:
+        """Ask for the state of the memory card."""
         return P.parse_disk_info(self.link.request(P.cmd_disk_info(self.serial), Opcode.DISK_INFO))
 
     def device_time(self) -> Optional[_dt.datetime]:
+        """Ask for the clock of the device."""
         return P.parse_device_time(self.link.request(P.cmd_get_device_time(self.serial), Opcode.DEVICE_TIME))
 
     def set_device_time(self, when: Optional[_dt.datetime] = None) -> None:
@@ -93,6 +103,7 @@ class SiestaDevice:
         self.link.request(P.cmd_set_device_time(self.serial, when), Opcode.DEVICE_TIME)
 
     def study_time(self) -> int:
+        """Ask for the length of the study."""
         return P.parse_u32_reply(self.link.request(P.cmd_study_time(self.serial), Opcode.STUDY_TIME))
 
     def time_sync(self) -> P.TimeSyncReply:
@@ -128,6 +139,7 @@ class SiestaDevice:
 
     # --- montage ----------------------------------------------------------
     def read_montage_words(self) -> List[int]:
+        """Read the montage as it is stored."""
         pkts = self.link.collect(P.cmd_request_montage(self.serial), Opcode.REQUEST_MONTAGE,
                                  lambda p: P.parse_montage_chunk(p).count == 0)
         chunks = {}
@@ -147,6 +159,7 @@ class SiestaDevice:
         return words[:total]
 
     def read_montage(self) -> Montage:
+        """Read and decode the montage."""
         self.montage = Montage.from_words(self.read_montage_words())
         return self.montage
 
@@ -187,6 +200,7 @@ class SiestaDevice:
         return self.set_data_record(DataRecordFlags.OFF)
 
     def disable_radio(self) -> None:
+        """Stop the stream."""
         self.link.send(P.cmd_disable_radio(self.serial))
 
     def impedance_mode(self, mask: int) -> int:

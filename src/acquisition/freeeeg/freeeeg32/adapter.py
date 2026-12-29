@@ -84,11 +84,11 @@ class FreeEEG32Adapter(BaseAcquisitionDevice):
             vendor="FreeEEG",
             model="FreeEEG32",
             channels={
-                i: ChannelInfo(i, f"EEG{i + 1}", "eeg", "V", (250, 500, 512, 1000), supports_impedance=True)
+                i: ChannelInfo(i, f"EEG{i + 1}", "eeg", "V", (250, 500, 512, 1000))
                 for i in range(32)
             },
             supported_rates=(250, 500, 512, 1000),
-            supports_impedance=True,
+            supports_impedance=False,
             blocks_per_second=max(1, sample_rate // samples_per_block),
         )
 
@@ -97,16 +97,15 @@ class FreeEEG32Adapter(BaseAcquisitionDevice):
         """Return FreeEEG32 :class:`DeviceCapabilities`."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Open the USB serial or TCP link to FreeEEG32."""
         self._io, self._is_socket = open_stream(
             self._serial_port, 115200, self._tcp_host, self._tcp_port, self._timeout_s, "FreeEEG32"
         )
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the FreeEEG32 stream."""
-        self.stop_acquisition()
         if self._io is not None:
             try:
                 self._io.close()

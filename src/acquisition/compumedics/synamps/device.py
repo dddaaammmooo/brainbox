@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 
 @dataclass
 class Headbox:
+    """One headbox with its connection, EEPROM, and settings."""
     index: int
     transport: SynAmpsTransport
     port_number: int
@@ -44,9 +45,11 @@ class Headbox:
 
     @property
     def rt_board(self) -> bool:
+        """Whether the headbox has the RT digital board."""
         return self.force_rt or self.eeprom.description.is_rt_board
 
     def info_string(self) -> str:
+        """Return a line that describes the headbox."""
         return self.eeprom.description.info_string(self.index + 1)
 
 
@@ -62,20 +65,26 @@ class Block:
     counters: List[int]                   # headbox 0 counter of the first hardware point per row
 
     def column(self, channel: int) -> List[float]:
+        """Return the samples of one channel in microvolts."""
         i = self.channels.index(channel)
         return [row[i] for row in self.uv]
 
     @property
     def triggers(self) -> List[int]:
+        """Trigger code at each sample."""
         return [s & 0xFFFF for s in self.status]
 
     def __len__(self) -> int:
+        """Return the number of samples."""
         return len(self.uv)
 
 
 class SynAmpsDevice:
+    """One or more SynAmps headboxes that run in step."""
+
     def __init__(self, transports: Sequence[SynAmpsTransport], settle_s: float = VENDOR_SETTLE_S,
                  force_rt: bool = False):
+        """Read the EEPROMs and put the headboxes in order."""
         if not transports:
             raise TransportError("ERROR_NO_AMPLIFIERS_CONNECTED")
         self.settle_s = settle_s
@@ -103,6 +112,7 @@ class SynAmpsDevice:
     @classmethod
     def open(cls, backend: str = "auto", vid: Optional[int] = None, pid: Optional[int] = None,
              **kw) -> "SynAmpsDevice":
+        """Open all connected headboxes."""
         if backend == "auto":
             backend = "win" if sys.platform == "win32" else "usb"
         if backend == "win":
@@ -121,6 +131,7 @@ class SynAmpsDevice:
 
     @classmethod
     def simulated(cls, headboxes: int = 1, **kw) -> "SynAmpsDevice":
+        """Return a device with simulated headboxes."""
         from .simulator import simulated_system
         sim_kw = {k: kw.pop(k) for k in list(kw) if k in ("rt_board", "realtime", "stale_fifo_bytes")}
         system = simulated_system(headboxes, **sim_kw)
@@ -131,6 +142,7 @@ class SynAmpsDevice:
 
     @staticmethod
     def _sleep(s: float) -> None:
+        """Pause for some seconds."""
         if s > 0:
             time.sleep(s)
 
@@ -148,6 +160,7 @@ class SynAmpsDevice:
 
     # --- information ----------------------------------------------------------------
     def info(self) -> List[str]:
+        """Return a line for each headbox."""
         out = []
         for hb in self.headboxes:
             e = hb.eeprom
@@ -220,6 +233,7 @@ class SynAmpsDevice:
 
     @property
     def active(self) -> List[Headbox]:
+        """Headboxes with channels in use."""
         return [hb for hb in self.headboxes if hb.setup is not None]
 
     # --- acquisition --------------------------------------------------------------------
@@ -258,6 +272,7 @@ class SynAmpsDevice:
         self.active[0].transport.write(P.cmd_control(ControlOp.START))
 
     def start(self, load_waveform: bool = True) -> None:
+        """Reset the headboxes and start acquisition."""
         self.reset_headboxes(load_waveform)
         for hb in reversed(self.active):            # last amp first
             s = hb.setup
@@ -265,6 +280,7 @@ class SynAmpsDevice:
         self.running = True
 
     def stop(self) -> None:
+        """Stop acquisition."""
         for hb in reversed(self.active):
             try:
                 hb.transport.stop_stream()
@@ -317,6 +333,7 @@ class SynAmpsDevice:
         return self._to_block(raw, n_out, dec)
 
     def stream(self, duration: Optional[float] = None, blocks: Optional[int] = None) -> Iterator[Block]:
+        """Yield blocks for some seconds or up to a number of blocks."""
         if not self.channels:
             self.configure()
         self.start()
@@ -329,6 +346,7 @@ class SynAmpsDevice:
             self.stop()
 
     def _column_map(self):
+        """Return where each channel is found and how it is scaled."""
         cols = []
         for c in self.channels:
             hbi, slot = P.split_channel(c)
@@ -338,6 +356,7 @@ class SynAmpsDevice:
         return cols
 
     def _to_block(self, raw: Dict[int, List[P.Point]], n_out: int, dec: int) -> Block:
+        """Decimate and scale the raw points of all headboxes."""
         cols = self._column_map()
         uv_rows, cnt_rows, status, counters = [], [], [], []
         first = raw[self.active[0].index]
@@ -401,15 +420,18 @@ class SynAmpsDevice:
 
     # --- lifecycle --------------------------------------------------------------------------
     def close(self) -> None:
+        """Stop acquisition and close all connections."""
         if self.running:
             self.stop()
         for hb in self.headboxes:
             hb.transport.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()
 
 

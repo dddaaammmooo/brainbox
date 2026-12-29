@@ -123,6 +123,7 @@ CHANNEL_MAP_SCANLT: Tuple[int, ...] = (
 
 
 def channel_map(model: int) -> Tuple[int, ...]:
+    """Return the position in the packet of each logical channel for a model."""
     return CHANNEL_MAP_NUAMPS if model == Model.NUAMPS else CHANNEL_MAP_SCANLT
 
 

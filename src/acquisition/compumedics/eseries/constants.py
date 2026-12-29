@@ -134,6 +134,7 @@ class Kind(IntEnum):
 
 @dataclass(frozen=True)
 class Channel:
+    """Fixed properties of one logical channel."""
     id: int
     name: str
     unit: str
@@ -154,6 +155,7 @@ class Channel:
         return hardware_word(self.id, range_index(span) if span is not None else None)
 
     def scale(self, span: Optional[float] = None) -> float:
+        """Return the factor from counts to physical units for an input range."""
         return channel_scale(self.id, range_index(span) if span is not None else None)
 
 
@@ -215,6 +217,7 @@ _DC_BIP_RANGES = (0.032, 0.064, 0.128, 0.256, 0.512)
 
 
 def _build_channels():
+    """Build the table of all 62 channels."""
     ch = []
     for i in range(32):
         ch.append(Channel(i, f"Channel {i + 1}", "V", Kind.ANALOG, "AC Electrode (1-32)",

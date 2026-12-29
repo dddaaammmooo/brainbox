@@ -39,11 +39,13 @@ class SequenceError(ProtocolError):
     """Sample counter discontinuity ("Incorrect data counter on Headbox %d")."""
 
     def __init__(self, headbox: int, expected: int, received: int, point: int):
+        """Keep where the gap was found."""
         super().__init__(f"headbox {headbox}: expected counter {expected}, received {received} (point {point})")
         self.headbox, self.expected, self.received, self.point = headbox, expected, received, point
 
 
 def _f32(x: float) -> float:
+    """Round a number to single precision."""
     return struct.unpack("<f", struct.pack("<f", x))[0]
 
 
@@ -62,10 +64,12 @@ def cmd_control(op: int) -> bytes:
 
 
 def cmd_pre_setup() -> bytes:
+    """Build the packet that comes before the setup."""
     return PRE_SETUP
 
 
 def cmd_flush_begin() -> bytes:
+    """Build the packet that starts to flush the headbox."""
     return FLUSH_BEGIN
 
 
@@ -97,6 +101,7 @@ def mask_slot_bit(mask: bytes, slot: int, on: bool, low_bit: bool = False) -> by
 
 
 def impedance_tone_word(freq_hz: float = IMPEDANCE_TONE_HZ) -> int:
+    """Return the setting for the frequency of the impedance tone."""
     return int(_f32(freq_hz) / IMPEDANCE_TONE_STEP_HZ) & 0xFFFF
 
 
@@ -146,6 +151,7 @@ def cmd_headbox_page(address: int, data: bytes) -> bytes:
 # --- setup packet --------------------------------------------------------------------
 
 def rate_code(rate: int) -> int:
+    """Return the code of a sampling rate."""
     return RATE_CODES.get(rate, RATE_CODE_DEFAULT) & 0xFF
 
 
@@ -175,15 +181,18 @@ class AmpSetup:
     test_amplitude: int = WAVEFORM_DEFAULT_AMPLITUDE  # +0x20
 
     def __post_init__(self):
+        """Check the settings."""
         if not 0 <= self.first_slot < self.end_slot <= SLOTS_PER_HEADBOX:
             raise ValueError("need 0 <= first_slot < end_slot <= 70")
 
     @property
     def nslots(self) -> int:
+        """Number of inputs in use."""
         return self.end_slot - self.first_slot
 
     @property
     def words_per_point(self) -> int:
+        """Number of words that the headbox sends per sample."""
         return self.nslots + 1 + int(self.status_word)
 
     @property
@@ -195,9 +204,11 @@ class AmpSetup:
 
     @property
     def decimation(self) -> int:
+        """Factor between the hardware rate and the requested rate."""
         return max(1, self.hardware_rate // self.rate)
 
     def mask(self) -> bytes:
+        """Return the mask of the input switches."""
         m = bytearray(MASK_LENGTH)
         if self.mode in CUSTOM_MASK_MODES and not self.no_custom_mask:
             if self.excitation_volts != 0.0:
@@ -248,14 +259,17 @@ class SetupPacket:
 
     @property
     def hardware_rate(self) -> Optional[int]:
+        """Sampling rate of the hardware, or ``None`` if unknown."""
         return _RATE_BY_CODE.get(self.rate_code)
 
     @property
     def nslots(self) -> int:
+        """Number of inputs in use."""
         return self.end_slot - self.first_slot
 
     @property
     def words_per_point(self) -> int:
+        """Number of words that the headbox sends per sample."""
         return self.nslots + 1 + int(self.status_word)
 
 
@@ -265,10 +279,12 @@ _SETUP_FIXED = {0: SETUP_LENGTH, 1: 0, 2: 6, 3: 0, 4: 0x0A, 5: 0, 6: 0, 7: 2, 9:
 
 
 def is_setup(packet: bytes) -> bool:
+    """Tell whether a packet is a setup packet."""
     return len(packet) >= SETUP_LENGTH and all(packet[i] == v for i, v in _SETUP_FIXED.items())
 
 
 def decode_setup(packet: bytes) -> SetupPacket:
+    """Decode a setup packet."""
     if not is_setup(packet):
         raise ProtocolError("not a setup packet")
     p = packet
@@ -321,6 +337,7 @@ def pack12(samples: Sequence[int]) -> bytes:
 
 
 def unpack12(data: bytes) -> List[int]:
+    """Unpack pairs of 12-bit numbers."""
     out = []
     for k in range(0, len(data) - 2, 3):
         a = data[k] | ((data[k + 1] & 0x0F) << 8)
@@ -347,10 +364,12 @@ def waveform_packets(amplitude: int = WAVEFORM_DEFAULT_AMPLITUDE, shape: int = 0
 
 
 def is_waveform_chunk(packet: bytes) -> bool:
+    """Tell whether a packet carries a part of the test waveform."""
     return len(packet) >= 386 and packet[0] == 0x81 and packet[1] == 0x40
 
 
 def waveform_chunk_data(packet: bytes) -> bytes:
+    """Return the data of a waveform packet."""
     return bytes(packet[3 * j] for j in range(1, 129))
 
 
@@ -365,6 +384,7 @@ def pack_vendor_request(direction_in: bool, request: int, value: int = 0, index:
 
 
 def unpack_vendor_request(raw: bytes) -> Tuple[bool, int, int, int]:
+    """Return direction, request, value, and index of a vendor request."""
     d, _t, _r, _res, req, value, index = VENDOR_SETUP.unpack(raw[:VENDOR_SETUP.size])
     return bool(d), req, value, index
 
@@ -392,12 +412,14 @@ class Description:
 
     @classmethod
     def unpack(cls, raw: bytes) -> "Description":
+        """Decode the description of a headbox."""
         if len(raw) < DESCRIPTION_SIZE:
             raise ProtocolError("description block is 128 bytes")
         kw = {name: raw[off:off + n].decode("latin-1") for name, off, n in cls._FIELDS}
         return cls(extra=bytes(raw[32:DESCRIPTION_SIZE]), **kw)
 
     def pack(self) -> bytes:
+        """Return the description as bytes."""
         b = bytearray(DESCRIPTION_SIZE)
         for name, off, n in self._FIELDS:
             b[off:off + n] = getattr(self, name).encode("latin-1")[:n].ljust(n, b"\0")
@@ -411,6 +433,7 @@ class Description:
 
     @property
     def is_rt_board(self) -> bool:
+        """Whether the part number is that of the RT digital board."""
         return self.digital_pn.rstrip("\0") == "8548"
 
     def info_string(self, headbox: int) -> str:
@@ -449,6 +472,7 @@ class EepromImage:
 
     @classmethod
     def unpack(cls, raw: bytes) -> "EepromImage":
+        """Decode the EEPROM of a headbox."""
         if len(raw) < EEPROM_IMAGE_SIZE:
             raise ProtocolError(f"EEPROM image is {EEPROM_IMAGE_SIZE} bytes, got {len(raw)}")
         hdr, f8, valid, desc, cal, r1, acg, dcg, r2, opt = _EE.unpack(raw[:EEPROM_IMAGE_SIZE])
@@ -457,6 +481,7 @@ class EepromImage:
         return cls(hdr, f8, valid, Description.unpack(desc), entries, r1, acg, dcg, r2, opt)
 
     def pack(self) -> bytes:
+        """Return the EEPROM as bytes."""
         if len(self.calibration) != CALIBRATION_SLOTS:
             raise ValueError("need 70 calibration entries")
         cal = struct.pack("<280f", *[v for e in self.calibration
@@ -473,6 +498,7 @@ class EepromImage:
 
     @property
     def full_64(self) -> bool:
+        """Whether the headbox has all 64 unipolar inputs."""
         return self.option == OPTION_FULL_64
 
     def gains_plausible(self) -> bool:
@@ -505,6 +531,7 @@ def calibrate(raw: int, offset: float, gain: float) -> int:
 
 @dataclass(frozen=True)
 class StatusWord:
+    """Status that comes with each sample."""
     raw: int
 
     @property
@@ -519,6 +546,7 @@ class StatusWord:
 
     @property
     def trigger(self) -> int:
+        """Trigger code."""
         return self.raw & 0xFFFF
 
     @property
@@ -528,17 +556,20 @@ class StatusWord:
 
     @property
     def deblock(self) -> bool:
+        """Whether the inputs are being deblocked."""
         return bool(self.raw & STATUS_DEBLOCK_BIT)
 
 
 @dataclass
 class Point:
+    """One sample of a headbox."""
     counter: int
     samples: Tuple[int, ...]
     status: Optional[int] = None
 
 
 def words_from_bytes(data: bytes) -> array:
+    """Unpack signed 32-bit words."""
     a = array("i")
     a.frombytes(bytes(data[:len(data) - len(data) % 4]))
     if sys.byteorder != "little":
@@ -547,6 +578,7 @@ def words_from_bytes(data: bytes) -> array:
 
 
 def words_to_bytes(words: Iterable[int]) -> bytes:
+    """Pack signed 32-bit words."""
     a = array("i", [((w + 0x80000000) & 0xFFFFFFFF) - 0x80000000 for w in words])
     if sys.byteorder != "little":
         a.byteswap()
@@ -554,6 +586,7 @@ def words_to_bytes(words: Iterable[int]) -> bytes:
 
 
 def encode_point(counter: int, samples: Sequence[int], status: Optional[int] = None) -> bytes:
+    """Build the bytes of one sample, for the simulator."""
     return words_to_bytes([counter, *samples] + ([] if status is None else [status]))
 
 
@@ -574,10 +607,12 @@ class CounterCheck:
     """Expected-counter tracking per headbox (starts at 1 after every setup)."""
 
     def __init__(self, headbox: int = 0, first: int = 1):
+        """Start at the first expected counter value."""
         self.headbox = headbox
         self.expected = first
 
     def check(self, points: Sequence[Point]) -> None:
+        """Raise :class:`SequenceError` if a sample is missing."""
         for n, p in enumerate(points):
             if p.counter != (self.expected & 0xFFFFFFFF):
                 raise SequenceError(self.headbox, self.expected, p.counter, n)
@@ -607,8 +642,10 @@ def impedance_kohm(samples: Sequence[int], sample_rate: int, uv_per_count: float
 
 
 def global_channel(headbox: int, slot: int) -> int:
+    """Return the channel number of an input of a headbox."""
     return headbox * SLOTS_PER_HEADBOX + slot
 
 
 def split_channel(channel: int) -> Tuple[int, int]:
+    """Return headbox and input of a channel number."""
     return divmod(channel, SLOTS_PER_HEADBOX)

@@ -39,6 +39,7 @@ def code2(name: str) -> int:
 
 
 def code2_str(value: int) -> str:
+    """Return a two-letter code as text."""
     raw = (value & 0xFFFF).to_bytes(2, "big")
     return raw.decode("ascii") if all(32 <= b < 127 for b in raw) else f"0x{value & 0xFFFF:04X}"
 

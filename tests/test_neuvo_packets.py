@@ -1,3 +1,5 @@
+"""Tests of the messages and the stream decoder of the Neuvo driver."""
+
 import random
 import struct
 import unittest
@@ -10,13 +12,17 @@ from acquisition.compumedics.neuvo.stream import SampleDecoder, SequenceError, S
 
 
 class CommandTests(unittest.TestCase):
+    """Commands have the right bytes."""
+
     def test_header_is_type_then_word_count(self):
+        """The header holds the type and the number of words."""
         self.assertEqual(P.cmd_acquire(True).hex(), "02000000" "01000000" "01000000")
         self.assertEqual(P.cmd_get_descriptions().hex(), "08000000" "01000000" "00000000")
         self.assertEqual(len(P.cmd_photic_params(10, 3)), 16)           # 8 + 8
         self.assertEqual(len(P.cmd_impedance_leds(0, 8, bytes(9))), 8 + 0x2C)
 
     def test_parse_command_roundtrip(self):
+        """Commands survive encoding and decoding."""
         for pkt, cmd in ((P.cmd_impedance(True), Command.IMPEDANCE), (P.cmd_time_sync(1234), Command.TIME_SYNC),
                          (P.cmd_photic_params(7, 2), Command.PHOTIC_PARAMS)):
             c, words = P.parse_command(pkt)
@@ -24,19 +30,24 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(P.build_command(c, *words), pkt)
 
     def test_start_command_selection_by_revision(self):
+        """The start command depends on the firmware revision."""
         self.assertEqual(P.parse_command(P.start_stop_command(True, 5000, 1.0))[0], Command.ACQUIRE)
         self.assertEqual(P.parse_command(P.start_stop_command(True, 5000, 2.0)), (Command.ACQUIRE_AT_RATE, (5000,)))
         self.assertEqual(P.parse_command(P.start_stop_command(False, 5000, 2.0)), (Command.ACQUIRE_AT_RATE, (0,)))
         self.assertEqual(P.parse_command(P.start_stop_command(True, 10000, 3.09)), (Command.ACQUIRE, (1,)))
 
     def test_master_rate(self):
+        """The master rate suits all requested rates."""
         self.assertEqual(P.choose_master_rate([1000, 250]), 5000)
         self.assertEqual(P.choose_master_rate([2000]), 10000)     # 5000, 7000, 9000 fail -> give up
         self.assertEqual(P.choose_master_rate([1000], compressed=True), 10000)
 
 
 class StructTests(unittest.TestCase):
+    """Descriptions, auxiliary data, and beacons are decoded correctly."""
+
     def test_info_roundtrip_and_size(self):
+        """The stream description survives encoding and has the right size."""
         info = P.DeviceInfo(2, 2.98e-7, 2 * 20 * 72, 7, 20)
         info.gains[1][5] = 1.25
         info.offsets[0][69] = -3.5
@@ -50,6 +61,7 @@ class StructTests(unittest.TestCase):
         self.assertEqual(P.parse_short_info(P.encode_short_info(info)).words_per_packet, 2880)
 
     def test_descriptions_roundtrip(self):
+        """Amplifier descriptions survive encoding and decoding."""
         d = P.AmplifierDescription("12", "8540", "1234", "A", "8548", "D001", "B", "8542", "L001", "C", 2.0, 4.0)
         raw = P.encode_descriptions([d])
         self.assertEqual(len(raw), DESCRIPTIONS_SIZE)
@@ -63,10 +75,12 @@ class StructTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<f", raw, 0x58)[0], 4.0)
 
     def test_time_sync(self):
+        """A time reply survives encoding and decoding."""
         r = P.TimeSyncReply(1, 2, 3 << 40)
         self.assertEqual(P.parse_time_sync(r.encode()), r)
 
     def test_aux_decoding(self):
+        """Auxiliary records are assigned to their channels."""
         payload = P.build_aux([[P.oximeter_record(0xF0, 62, 97), (0x01, bytes([1, 2, 3, 4])),
                                 (0x82, bytes([0x34, 0x12, 0x78, 0x56]))]] * 5)
         self.assertEqual(len(payload), AUX_SIZE)
@@ -79,6 +93,7 @@ class StructTests(unittest.TestCase):
         self.assertEqual(bad[0][25:28], [OxStatus.POOR, 0, 0])
 
     def test_beacon_and_requests(self):
+        """Beacons and configuration requests have the right content."""
         b = P.Beacon(0, 0, 4242, 1, "10.1.2.3", "255.255.0.0", "10.1.0.1", "Neuvo Lab 2", 0x12345, 0x110, 0)
         raw = b.encode()
         self.assertEqual(len(raw), BEACON_SIZE)
@@ -100,7 +115,10 @@ class StructTests(unittest.TestCase):
 
 
 class DataTests(unittest.TestCase):
+    """Sample data is decoded correctly."""
+
     def _random_packet(self, n_amp, ns, smooth=True):
+        """Return random samples and status words."""
         rnd = random.Random(n_amp * 100 + ns)
         raw, status = [], []
         for a in range(n_amp):
@@ -116,6 +134,7 @@ class DataTests(unittest.TestCase):
         return raw, status
 
     def test_compressed_roundtrip_with_escapes(self):
+        """Compressed data survives, also with large steps."""
         for smooth in (True, False):
             raw, status = self._random_packet(2, 9, smooth)
             blob = P.encode_compressed(777, raw, status)
@@ -126,6 +145,7 @@ class DataTests(unittest.TestCase):
             self.assertEqual(pkt.counters[1][8], 785)
 
     def test_compressed_layout_by_hand(self):
+        """Compressed data has the layout of an example made by hand."""
         # one amp, 2 samples: counter, then per value u32 first + int16 delta (prev - next)
         raw = [[[100] * 70, [90] * 70]]
         status = [[0x00FF01, 0x00FF00]]
@@ -136,6 +156,7 @@ class DataTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<ihi", escaped, 4), (0, -0x8000, 100000))
 
     def test_raw_roundtrip(self):
+        """Uncompressed data survives encoding and decoding."""
         raw, status = self._random_packet(3, 4)
         blob = P.encode_raw(10, raw, status)
         self.assertEqual(len(blob), 3 * 4 * 72 * 4)
@@ -147,6 +168,7 @@ class DataTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<i", blob, ((1 * 4 + 2) * 72 + 1) * 4)[0], raw[1][2][0])
 
     def test_status_helpers(self):
+        """Trigger, inputs, and buttons are read from the status word."""
         st = 0x02FE05      # button 2, input 1 active (inverted byte 0xFE), trigger 5
         self.assertEqual(P.status_trigger(st), 5)
         self.assertEqual(P.status_inputs(st), 1)
@@ -154,6 +176,7 @@ class DataTests(unittest.TestCase):
         self.assertEqual(P.trigger_word(st), 0x0105)
 
     def test_impedance_formula_and_mask(self):
+        """Impedances and the LED mask are calculated correctly."""
         self.assertEqual(P.impedance_kohm(100.0), 0.0)                    # clamped
         self.assertAlmostEqual(P.impedance_kohm(2500.0), (5.025e6 / 1.9975e6 + 0.4) * 1.1, places=6)
         m = P.impedance_led_mask([0, 9, 63, 64, 67])
@@ -165,7 +188,10 @@ class DataTests(unittest.TestCase):
 
 
 class StreamTests(unittest.TestCase):
+    """Messages are found and decoded in the stream."""
+
     def test_parser_handles_fragments(self):
+        """The size of the received chunks does not matter."""
         info = P.DeviceInfo(1, 3e-7, 72 * 4, 0, 4)
         raw = [[[s * 10 + c for c in range(70)] for s in range(4)]]
         status = [[0xFF00] * 4]
@@ -181,10 +207,12 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(p.pending, 0)
 
     def test_parser_rejects_unknown_type(self):
+        """An unknown message type is an error."""
         with self.assertRaises(P.ProtocolError):
             StreamParser(True).feed(P.pack_header(5, 0))
 
     def test_decoder_calibration_sequence_and_channel_map(self):
+        """Samples are calibrated, checked for gaps, and assigned to channels."""
         info = P.DeviceInfo(1, 1e-6, 0, 0, 2)
         info.gains[0][3] = 2.0
         info.offsets[0][3] = 10.0
@@ -203,6 +231,7 @@ class StreamTests(unittest.TestCase):
         dec.decode(P.encode_compressed(1, raw, status))         # restart accepted
 
     def test_channel_table(self):
+        """The channel table is complete."""
         self.assertEqual(len(CHANNELS), TOTAL_CHANNELS)
         self.assertEqual(CHANNELS[64].name, "BP 1")
         self.assertEqual(CHANNELS[70].name, "65")

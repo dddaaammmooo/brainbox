@@ -31,6 +31,7 @@ log = logging.getLogger(__name__)
 
 
 class TransportError(IOError):
+    """The connection to the headbox failed."""
     pass
 
 
@@ -60,9 +61,11 @@ class SynAmpsTransport(abc.ABC):
         return 4
 
     def reset_pipe(self, pipe: int = PIPE_READ) -> None:
+        """Reset a pipe after an error."""
         pass
 
     def abort_pipe(self, pipe: int = PIPE_READ) -> None:
+        """Cancel the transfers on a pipe."""
         pass
 
     # stream ring (vendor driver ring-buffer IOCTLs)
@@ -83,12 +86,15 @@ class SynAmpsTransport(abc.ABC):
         """STREAM_READ: copy up to *size* queued bytes out of the ring."""
 
     def close(self) -> None:
+        """Close the connection."""
         pass
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()
 
 
@@ -98,6 +104,7 @@ class WinIoctlTransport(SynAmpsTransport):
     """Windows access via the vendor's installed USB driver."""
 
     def __init__(self, slot: int):
+        """Open the vendor's driver for the headbox in a slot."""
         if sys.platform != "win32":
             raise TransportError("WinIoctlTransport needs Windows and the vendor SynAmps USB driver")
         import ctypes
@@ -121,6 +128,7 @@ class WinIoctlTransport(SynAmpsTransport):
         self._h = h
 
     def _ioctl(self, code: int, inbuf: Optional[bytes], outlen: int = 0, outdata: Optional[bytes] = None) -> bytes:
+        """Call the driver and return its answer."""
         ct = self._ct
         ib = ct.create_string_buffer(inbuf, len(inbuf)) if inbuf else None
         if outdata is not None:
@@ -136,46 +144,58 @@ class WinIoctlTransport(SynAmpsTransport):
         return ob.raw[:got.value] if ob is not None and outdata is None else b""
 
     def write(self, packet: bytes, timeout_s: float = 1.0) -> None:
+        """Send a command packet."""
         self._ioctl(Ioctl.BULK_WRITE, struct.pack("<I", PIPE_WRITE), outdata=P.pad(packet))
 
     def bulk_read(self, size: int, timeout_s: float = 1.0) -> bytes:
+        """Return received bytes, or none after an error."""
         try:
             return self._ioctl(Ioctl.BULK_READ, struct.pack("<I", PIPE_READ), size)
         except TransportError:
             return b""
 
     def vendor_in(self, request: int, length: int, value: int = 0, index: int = VENDOR_INDEX) -> bytes:
+        """Carry out a vendor request that reads."""
         return self._ioctl(Ioctl.VENDOR_OR_CLASS_REQUEST, P.pack_vendor_request(True, request, value, index), length)
 
     def vendor_out(self, request: int, data: bytes, value: int = 0, index: int = VENDOR_INDEX) -> int:
+        """Carry out a vendor request that writes."""
         self._ioctl(Ioctl.VENDOR_OR_CLASS_REQUEST, P.pack_vendor_request(False, request, value, index),
                     outdata=bytes(data))
         return len(data)
 
     def pipe_count(self) -> int:
+        """Return the number of pipes."""
         info = self._ioctl(Ioctl.GET_PIPE_INFO, None, 0x400)
         return struct.unpack_from("<I", info, 0x0C)[0] if len(info) >= 0x10 else 0
 
     def reset_pipe(self, pipe: int = PIPE_READ) -> None:
+        """Reset a pipe after an error."""
         self._ioctl(Ioctl.RESET_PIPE, struct.pack("<I", pipe))
 
     def abort_pipe(self, pipe: int = PIPE_READ) -> None:
+        """Cancel the transfers on a pipe."""
         self._ioctl(Ioctl.ABORT_PIPE, struct.pack("<I", pipe))
 
     def start_stream(self, param: int) -> None:
+        """Let the driver collect stream data."""
         self._ioctl(Ioctl.STREAM_START, struct.pack("<I", param))
 
     def stop_stream(self) -> None:
+        """Stop collecting stream data."""
         self._ioctl(Ioctl.STREAM_STOP, None)
 
     def stream_available(self) -> int:
+        """Return the number of bytes that are ready."""
         out = self._ioctl(Ioctl.STREAM_AVAILABLE, None, 4)
         return struct.unpack("<I", out)[0] if len(out) == 4 else 0
 
     def read_stream(self, size: int) -> bytes:
+        """Return stream data."""
         return self._ioctl(Ioctl.STREAM_READ, None, size)
 
     def close(self) -> None:
+        """Close the driver."""
         if getattr(self, "_h", None):
             self._k.CloseHandle(self._h)
             self._h = None
@@ -196,6 +216,7 @@ class WinIoctlTransport(SynAmpsTransport):
 # --- pyusb ------------------------------------------------------------
 
 def _usb():
+    """Import pyusb, which is optional."""
     try:
         import usb.core
         import usb.util
@@ -206,6 +227,7 @@ def _usb():
 
 @dataclass
 class UsbDeviceInfo:
+    """A headbox found on the USB."""
     bus: int
     address: int
     vendor_id: int
@@ -216,15 +238,18 @@ class UsbDeviceInfo:
 
     @property
     def needs_firmware(self) -> bool:
+        """Whether the headbox still waits for its firmware."""
         return (self.vendor_id, self.product_id) == (SYNAMPS_VID, PID_LOADER)
 
     def __str__(self) -> str:
+        """Return a line that describes the headbox."""
         note = "  (needs firmware: compumedics synamps load-firmware)" if self.needs_firmware else ""
         return (f"bus {self.bus:03d} addr {self.address:03d}  {self.vendor_id:04x}:{self.product_id:04x}  "
                 f"{self.manufacturer or '?'} / {self.product or '?'}  sn={self.serial_number or '?'}{note}")
 
 
 def _str(dev, idx):
+    """Read a string descriptor, or return ``None``."""
     if not idx:
         return None
     try:
@@ -252,6 +277,7 @@ class _StreamPump:
     """Ring buffer fed by a thread that keeps reading the bulk IN pipe."""
 
     def __init__(self, read, chunk: int):
+        """Start to read in the background."""
         self._read, self._chunk = read, chunk
         self._buf = bytearray()
         self._lock = threading.Lock()
@@ -260,6 +286,7 @@ class _StreamPump:
         self._thread.start()
 
     def _run(self):
+        """Read until stopped."""
         while not self._stop.is_set():
             data = self._read(self._chunk, 0.2)
             if data:
@@ -267,16 +294,19 @@ class _StreamPump:
                     self._buf += data
 
     def available(self) -> int:
+        """Return the number of bytes that are ready."""
         with self._lock:
             return len(self._buf)
 
     def take(self, n: int) -> bytes:
+        """Return and remove up to ``n`` bytes."""
         with self._lock:
             out = bytes(self._buf[:n])
             del self._buf[:n]
         return out
 
     def stop(self):
+        """Stop reading."""
         self._stop.set()
         self._thread.join(1.0)
 
@@ -291,6 +321,7 @@ class PyUsbTransport(SynAmpsTransport):
 
     def __init__(self, bus: Optional[int] = None, address: Optional[int] = None,
                  vid: int = SYNAMPS_VID, pid: int = PID_RUNNING):
+        """Find the headbox and claim its interface."""
         usb = _usb()
         kw = {"idVendor": vid, "idProduct": pid}
         if bus is not None:
@@ -318,9 +349,11 @@ class PyUsbTransport(SynAmpsTransport):
         self._pump: Optional[_StreamPump] = None
 
     def write(self, packet: bytes, timeout_s: float = 1.0) -> None:
+        """Send a command packet."""
         self._ep_out.write(P.pad(packet), int(timeout_s * 1000))
 
     def bulk_read(self, size: int, timeout_s: float = 1.0) -> bytes:
+        """Return received bytes, or none after the timeout."""
         usb = _usb()
         try:
             return bytes(self._ep_in.read(size, int(timeout_s * 1000)))
@@ -328,37 +361,46 @@ class PyUsbTransport(SynAmpsTransport):
             return b""
 
     def vendor_in(self, request: int, length: int, value: int = 0, index: int = VENDOR_INDEX) -> bytes:
+        """Carry out a vendor request that reads."""
         return bytes(self.dev.ctrl_transfer(BM_VENDOR_IN, request, value, index, length, 3000))
 
     def vendor_out(self, request: int, data: bytes, value: int = 0, index: int = VENDOR_INDEX) -> int:
+        """Carry out a vendor request that writes."""
         return self.dev.ctrl_transfer(BM_VENDOR_OUT, request, value, index, bytes(data), 3000)
 
     def pipe_count(self) -> int:
+        """Return the number of pipes."""
         return len(self._eps)
 
     def reset_pipe(self, pipe: int = PIPE_READ) -> None:
+        """Reset a pipe after an error."""
         try:
             self.dev.clear_halt(self._eps[pipe])
         except Exception:  # noqa: BLE001
             log.debug("clear_halt failed", exc_info=True)
 
     def start_stream(self, param: int) -> None:
+        """Start to read the stream in the background."""
         if self._pump is None:
             packets = min(max(param, 1), STREAM_PACKETS_MAX)
             self._pump = _StreamPump(self.bulk_read, packets * 512)
 
     def stop_stream(self) -> None:
+        """Stop reading the stream."""
         if self._pump is not None:
             self._pump.stop()
             self._pump = None
 
     def stream_available(self) -> int:
+        """Return the number of bytes that are ready."""
         return self._pump.available() if self._pump else 0
 
     def read_stream(self, size: int) -> bytes:
+        """Return stream data."""
         return self._pump.take(size) if self._pump else b""
 
     def close(self) -> None:
+        """Stop the stream and release the device."""
         self.stop_stream()
         try:
             _usb().util.dispose_resources(self.dev)
@@ -372,46 +414,59 @@ class MemoryTransport(SynAmpsTransport):
     """Connects a :class:`SynAmpsDevice` to a :class:`SimulatedAmp` in the same process."""
 
     def __init__(self, amp):
+        """Connect to a simulated headbox."""
         self.amp = amp
         self.name = f"sim:{amp.port_number}"
         self.closed = False
 
     def write(self, packet: bytes, timeout_s: float = 1.0) -> None:
+        """Send a command packet."""
         self.amp.handle_packet(P.pad(packet))
 
     def bulk_read(self, size: int, timeout_s: float = 1.0) -> bytes:
+        """Return bytes from the FIFO."""
         return self.amp.bulk_read(size)
 
     def vendor_in(self, request: int, length: int, value: int = 0, index: int = VENDOR_INDEX) -> bytes:
+        """Carry out a vendor request that reads."""
         return self.amp.vendor_in(request, value, index, length)
 
     def vendor_out(self, request: int, data: bytes, value: int = 0, index: int = VENDOR_INDEX) -> int:
+        """Carry out a vendor request that writes."""
         return self.amp.vendor_out(request, value, index, bytes(data))
 
     def pipe_count(self) -> int:
+        """Return the number of pipes."""
         return self.amp.pipes
 
     def reset_pipe(self, pipe: int = PIPE_READ) -> None:
+        """Count the reset."""
         self.amp.pipe_resets += 1
 
     def start_stream(self, param: int) -> None:
+        """Start the stream."""
         self.amp.stream_param = param
         self.amp.ring_enabled = True
 
     def stop_stream(self) -> None:
+        """Stop the stream."""
         self.amp.ring_enabled = False
 
     def stream_available(self) -> int:
+        """Return the number of bytes that are ready."""
         return self.amp.stream_available()
 
     def read_stream(self, size: int) -> bytes:
+        """Return stream data."""
         return self.amp.read_stream(size)
 
     def close(self) -> None:
+        """Remember that the connection was closed."""
         self.closed = True
 
 
 def wait_for(cond, timeout_s: float, poll_s: float = 0.001) -> bool:
+    """Wait until a condition holds and tell whether it did in time."""
     t0 = time.monotonic()
     while not cond():
         if time.monotonic() - t0 > timeout_s:

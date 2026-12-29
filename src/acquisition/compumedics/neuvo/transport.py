@@ -15,6 +15,7 @@ from .stream import StreamMessage, StreamParser
 from . import packets as P
 
 log = logging.getLogger(__name__)
+CLOSE_TIMEOUT_S = 1.0
 
 
 class DeviceBusy(ConnectionError):
@@ -22,8 +23,11 @@ class DeviceBusy(ConnectionError):
 
 
 class NeuvoLink:
+    """TCP connection to an amplifier."""
+
     def __init__(self, address: str, port: int = CONTROL_PORT, compressed: bool = True,
                  timeout: float = 5.0):
+        """Remember the address; :meth:`connect` opens the connection."""
         self.address = address
         self.port = port
         self.timeout = timeout
@@ -33,9 +37,11 @@ class NeuvoLink:
 
     @property
     def connected(self) -> bool:
+        """Whether the connection is open."""
         return self._sock is not None
 
     def connect(self) -> None:
+        """Open the connection."""
         s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         s.settimeout(self.timeout)
@@ -52,13 +58,24 @@ class NeuvoLink:
         log.debug("connected to %s:%d", self.address, self.port)
 
     def close(self) -> None:
+        """Close the connection after everything sent has arrived."""
         if self._sock is not None:
-            try:
-                self._sock.close()
-            finally:
-                self._sock = None
+            sock, self._sock = self._sock, None
+            with sock:
+                # Closing with unread data resets the connection, and the device may then lose the last
+                # commands, such as the one that stops the stream. So wait until it closes its side.
+                try:
+                    sock.shutdown(socket.SHUT_WR)
+                    end = time.monotonic() + CLOSE_TIMEOUT_S
+                    while (left := end - time.monotonic()) > 0:
+                        sock.settimeout(left)
+                        if not sock.recv(65536):
+                            break
+                except OSError as exc:
+                    log.debug("the device did not close the connection cleanly: %s", exc)
 
     def send(self, data: bytes) -> None:
+        """Send a command."""
         if self._sock is None:
             raise ConnectionError("not connected")
         log.debug("-> %s", data.hex())
@@ -112,6 +129,7 @@ class NeuvoLink:
             self._queue[:0] = held
 
     def messages(self, timeout: Optional[float] = None) -> Iterator[StreamMessage]:
+        """Yield messages until none arrives within ``timeout``."""
         while True:
             m = self.receive(timeout)
             if m is None:
@@ -119,8 +137,10 @@ class NeuvoLink:
             yield m
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         self.connect()
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()

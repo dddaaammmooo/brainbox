@@ -1,3 +1,5 @@
+"""Tests of the Neuvo driver with the simulated amplifier."""
+
 import socket
 import threading
 import time
@@ -13,6 +15,7 @@ from acquisition.compumedics.neuvo.transport import NeuvoLink
 
 
 def free_port(kind=socket.SOCK_STREAM):
+    """Return a port that is not in use."""
     s = socket.socket(socket.AF_INET, kind)
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -21,13 +24,17 @@ def free_port(kind=socket.SOCK_STREAM):
 
 
 class EndToEnd(unittest.TestCase):
+    """The driver works with the simulated amplifier."""
+
     def _sim(self, **kw):
+        """Start a simulator that stops after the test."""
         sim = NeuvoSimulator("127.0.0.1", free_port(), **kw)
         sim.start()
         self.addCleanup(sim.stop)
         return sim
 
     def test_compressed_stream(self):
+        """Compressed samples arrive complete and scaled."""
         sim = self._sim(n_amplifiers=2, samples_per_packet=20)
         with NeuvoDevice("127.0.0.1", sim.port, revision=3.09) as dev:
             self.assertEqual(dev.info.n_amplifiers, 2)
@@ -52,6 +59,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(got[-1].value(CHANNELS_BY_NAME["HR"].id), 62)
 
     def test_raw_stream_with_rate_command(self):
+        """Uncompressed samples arrive at the requested rate."""
         sim = self._sim(n_amplifiers=1, samples_per_packet=10, compressed=False)
         with NeuvoDevice("127.0.0.1", sim.port, revision=2.0) as dev:
             got = list(dev.samples(duration=5, max_samples=300, rates=[1000, 500]))
@@ -62,6 +70,7 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(got[42].value(3), sim.channel_value(0, 3, got[42].counter))
 
     def test_old_firmware_skips_descriptions(self):
+        """Old firmware is not asked for descriptions."""
         sim = self._sim(compressed=False)
         with NeuvoDevice("127.0.0.1", sim.port, revision=1.0) as dev:
             self.assertIsNone(dev.descriptions)
@@ -71,6 +80,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn((Command.ACQUIRE, (1,)), sim.commands)
 
     def test_sequence_gap_detected(self):
+        """A lost packet is noticed."""
         sim = self._sim(samples_per_packet=10)
         sim.drop_packet_after = 3
         with NeuvoDevice("127.0.0.1", sim.port) as dev:
@@ -79,6 +89,7 @@ class EndToEnd(unittest.TestCase):
                     pass
 
     def test_impedance_and_leds(self):
+        """The impedance is measured and the LEDs are set."""
         sim = self._sim(n_amplifiers=2, samples_per_packet=20)
         with NeuvoDevice("127.0.0.1", sim.port) as dev:
             z = dev.impedance(packets=60)   # early packets may predate the mode switch
@@ -97,6 +108,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn((Command.IMPEDANCE, (0,)), sim.commands)
 
     def test_misc_commands_and_time_sync(self):
+        """The other commands reach the amplifier."""
         sim = self._sim()
         with NeuvoDevice("127.0.0.1", sim.port) as dev:
             dev.set_cal_signal(True)
@@ -109,6 +121,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn((Command.PHOTIC_ENABLE, (1,)), sim.commands)
 
     def test_second_client_rejected(self):
+        """Only one client can connect at a time."""
         sim = self._sim()
         with NeuvoDevice("127.0.0.1", sim.port):
             link = NeuvoLink("127.0.0.1", sim.port, timeout=1.0)
@@ -118,6 +131,7 @@ class EndToEnd(unittest.TestCase):
             link.close()
 
     def test_discovery_and_ip_config(self):
+        """An amplifier is found and its settings can be changed."""
         beacon_port = free_port(socket.SOCK_DGRAM)
         config_port = free_port(socket.SOCK_DGRAM)
         sim = self._sim(beacon_target=("127.0.0.1", beacon_port), config_port=config_port,
@@ -138,7 +152,10 @@ class EndToEnd(unittest.TestCase):
 
 
 class CliSmoke(unittest.TestCase):
+    """The command line works with the simulated amplifier."""
+
     def test_status_and_stream(self):
+        """The status and stream commands succeed."""
         import contextlib
         import io
         from acquisition.compumedics.cli import main

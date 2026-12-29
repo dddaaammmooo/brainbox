@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Brainbox Studio</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"></head>
+<body>
+<section id="home">
+  <header><h1>Brainbox Studio</h1><button class="main" id="liveeeg" title="Finds the amplifier and shows the traces. No patient details needed.">Live EEG</button><button class="main" id="livesleep" title="Finds the amplifier and shows the traces. No patient details needed.">Live sleep</button><button id="liveleads" title="Shows on a diagram which leads have good contact">Check leads</button><span class="muted" id="folder"></span></header>
+  <div class="columns">
+    <form id="new"><h2>New recording</h2>
+      <label>Name <input name="name" autocomplete="off"></label><label>ID <input name="id" autocomplete="off"></label>
+      <label>Born <input name="born" type="date"></label>
+      <label>Sex <select name="sex"><option value="">Not stated</option><option value="female">Female</option><option value="male">Male</option><option value="other">Other</option></select></label>
+      <label>Notes <textarea name="notes" rows="2"></textarea></label>
+      <label>Amplifier address <input name="address" placeholder="Search, or type an IP address"></label>
+      <label>Device ID <input name="device_id" placeholder="0x…"></label>
+      <label>Sampling rate <select name="rate"><option value="256">256 Hz (sleep)</option><option value="512">512 Hz (EEG)</option><option value="1024">1024 Hz</option><option value="2048">2048 Hz</option></select></label>
+      <label>Open in <select name="open"><option value="sleep">Sleep view</option><option value="eeg">EEG view</option></select></label>
+      <label class="row"><input type="checkbox" name="spares"> Record spare inputs too</label>
+      <div class="row"><button type="button" id="find">Find amplifier</button><button type="button" id="ohms">Check electrodes</button><button class="main">Start recording</button></div>
+      <p id="message" role="status"></p><div id="impedance"></div>
+    </form>
+    <div><div class="row spread"><h2>Studies</h2><div class="row"><input id="search" type="search" placeholder="Search name or ID" aria-label="Search studies"><label class="button">Import EDF<input type="file" id="import" accept=".edf,.EDF" hidden></label><button id="demo">Add simulated night</button><button id="demoeeg">Add simulated EEG</button></div></div>
+      <table><thead><tr><th>Start</th><th>Name</th><th>ID</th><th>Length</th><th>Scored by</th><th></th></tr></thead><tbody id="studies"></tbody></table><p id="none" class="muted" hidden>No studies yet. Start a recording, import an EDF file, or add a simulated study.</p></div>
+  </div>
+</section>
+<section id="study" hidden>
+  <header>
+    <button id="back">Studies</button><strong id="who"></strong><span id="live"></span>
+    <span class="group"><button id="prev" title="Left arrow">◀</button><span id="clock"></span><button id="next" title="Right arrow">▶</button></span>
+    <span class="group" id="stages"></span>
+    <label>Scorer <input id="scorer" list="scorers" size="10"><datalist id="scorers"></datalist></label>
+    <span class="group" id="spaces"></span>
+    <button id="auto">Draft scoring</button>
+    <label>Rule <select id="rule"></select></label>
+    <span class="group"><button id="report">Report</button><button id="csv">CSV</button><button id="edf">EDF+</button><button id="edfx" title="Without name, ID and note texts">EDF+ anonymous</button></span>
+    <button id="stop" class="stop" hidden>Stop recording</button>
+  </header>
+  <div id="alarm" role="alert" hidden></div>
+  <main><div id="panes"></div><aside><nav id="tabs"></nav><div id="panel"></div></aside></main>
+  <canvas id="overview" title="Click to go to a time"></canvas>
+</section>
+<div id="menu" hidden></div><dialog id="dialog"></dialog><div id="toast" role="status" hidden></div>
+<script src="/leads.js"></script><script src="/live.js"></script><script src="/app.js"></script></body></html>

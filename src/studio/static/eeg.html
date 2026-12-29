@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Brainbox EEG</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/eeg.css"></head>
+<body><section id="study">
+  <header>
+    <a class="button" href="/">Studies</a><strong id="who"></strong><span id="live" role="status"></span>
+    <span class="group" id="nav"></span><button id="clock" title="Go to a time (Ctrl+G)"></button>
+    <span class="group"><button id="play">Play</button><select id="speed" aria-label="Speed"><option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="page">Pages</option></select></span>
+    <span class="group"><button id="annotate">Annotate</button><button id="bookmark">Bookmark</button><button id="seizure">Seizure</button></span>
+    <span class="group"><button id="split">Split view</button><button id="sync" hidden title="Both views show the same time">Synchronized</button></span>
+    <span class="group"><button id="undo">Undo</button><button id="report">Report</button><button id="export">Export</button></span>
+    <button id="follow" hidden>Follow live</button><button id="stop" class="stop" hidden>Stop recording</button>
+  </header>
+  <main><div id="views"></div><aside><nav id="tabs"></nav><div id="panel"></div></aside></main>
+  <div id="strip"><label>Overview <select id="overch" aria-label="Overview channel"></select></label><canvas id="overview" title="Click to go to a time; drag to select"></canvas></div>
+</section>
+<div id="menu" hidden></div><dialog id="dialog"></dialog><div id="toast" role="status" hidden></div>
+<script src="/leads.js"></script><script src="/live.js"></script><script src="/eeg.js"></script></body></html>

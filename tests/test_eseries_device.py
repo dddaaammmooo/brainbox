@@ -19,6 +19,7 @@ from acquisition.compumedics.eseries.transport import Endpoints
 
 
 def free_port():
+    """Return a UDP port that is not in use."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -27,10 +28,12 @@ def free_port():
 
 
 def loopback():
+    """Return endpoints on this computer with free ports."""
     return Endpoints.loopback(free_port(), free_port(), free_port())
 
 
 def wait_until(cond, timeout=3.0):
+    """Wait until a condition holds and return whether it did."""
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         if cond():
@@ -40,21 +43,27 @@ def wait_until(cond, timeout=3.0):
 
 
 class SimulatorTests(unittest.TestCase):
+    """The driver works with the simulated device."""
+
     def setUp(self):
+        """Start a simulator and create a device for it."""
         self.ep = loopback()
         self.sim = ESeriesSimulator(42, self.ep, announce_interval=0.1).start()
         self.dev = ESeriesDevice(42, self.ep, command_delay=0, repeat_delay=0)
 
     def tearDown(self):
+        """Close the device and stop the simulator."""
         self.dev.close()
         self.sim.stop()
 
     def test_scan(self):
+        """A scan finds the device."""
         self.dev = ESeriesDevice(42, self.ep)   # nothing to close
         found = scan(0.5, self.ep)
         self.assertEqual([a.device_id for a in found], [42])
 
     def test_session_and_stream(self):
+        """A session starts the device and yields scaled samples."""
         self.dev.connect(timeout=3)
         self.assertTrue(wait_until(lambda: self.sim.streaming))
         self.assertEqual(self.sim.commands[0], P.CommandPacket(42, Command.START, 512, 0xFFFF))
@@ -82,6 +91,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertGreaterEqual(counts[45], 8)
 
     def test_dropped_packets_are_interpolated(self):
+        """Lost packets are filled in and counted."""
         self.sim.drop_seqs = {300, 301, 600}
         self.dev.connect(timeout=3)
         seqs = []
@@ -96,6 +106,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(seqs, list(range(seqs[0], seqs[0] + len(seqs))))
 
     def test_cal_photic_impedance_commands(self):
+        """The test signal commands reach the device."""
         self.dev.connect(timeout=3)
         self.dev.calibration_signal(True)
         self.dev.photic(8)
@@ -107,6 +118,7 @@ class SimulatorTests(unittest.TestCase):
         self.assertTrue(wait_until(lambda: not self.sim.cal_on))
 
     def test_measure_impedance(self):
+        """The measured impedance is that of the simulator."""
         self.dev.connect(timeout=3)
         self.assertTrue(wait_until(lambda: self.sim.streaming))
         z = self.dev.measure_impedance(threshold=2.0e5, rate=512, leave_on=True)
@@ -122,7 +134,10 @@ class SimulatorTests(unittest.TestCase):
 
 
 class MulticastTests(unittest.TestCase):
+    """The driver works with multicast."""
+
     def test_real_groups_on_loopback(self):
+        """Announcements and samples arrive through real multicast groups."""
         base = 47000 + (int(time.time()) % 1000)
         ep = Endpoints(("234.5.6.8", base), ("234.5.6.7", base + 1), ("234.6.0.9", base + 2),
                        interface="127.0.0.1")

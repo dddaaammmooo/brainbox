@@ -82,7 +82,7 @@ class LSLInletAdapter(BaseAcquisitionDevice):
         """Return capabilities discovered from the resolved LSL StreamInfo."""
         return self._caps
 
-    def connect(self) -> None:
+    def _open_hardware(self) -> None:
         """Resolve the target LSL stream and populate :attr:`capabilities`."""
         if self._inlet is None:
             try:
@@ -114,9 +114,8 @@ class LSLInletAdapter(BaseAcquisitionDevice):
         )
         self._seq = 0
 
-    def disconnect(self) -> None:
+    def _close_hardware(self) -> None:
         """Close the LSL inlet stream."""
-        self.stop_acquisition()
         if self._inlet is not None and self._owns_inlet:
             try:
                 self._inlet.close_stream()

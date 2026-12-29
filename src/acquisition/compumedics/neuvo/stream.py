@@ -24,6 +24,7 @@ class SequenceError(P.ProtocolError):
 
 @dataclass
 class StreamMessage:
+    """One message from the amplifier."""
     type: int
     length: int
     payload: bytes
@@ -38,11 +39,13 @@ class StreamParser:
     Unknown types raise :class:`ProtocolError` (hosts should disconnect)."""
 
     def __init__(self, compressed: bool, words_per_packet: Optional[int] = None):
+        """Start with an empty buffer."""
         self.compressed = compressed
         self.words_per_packet = words_per_packet
         self._buf = bytearray()
 
     def feed(self, data: bytes) -> List[StreamMessage]:
+        """Accept received bytes and return the complete messages."""
         self._buf += data
         out = []
         while len(self._buf) >= HEADER_SIZE:
@@ -58,6 +61,7 @@ class StreamParser:
         return out
 
     def _payload_size(self, mtype: int, length: int) -> int:
+        """Return the size of the payload in bytes."""
         if mtype in FIXED_SIZES:
             return FIXED_SIZES[mtype]
         if mtype == Message.DATA:
@@ -70,6 +74,7 @@ class StreamParser:
 
     @property
     def pending(self) -> int:
+        """Number of bytes that wait for the rest of their message."""
         return len(self._buf)
 
 
@@ -85,6 +90,7 @@ class Sample:
     status: Tuple[int, ...] = ()       # raw status word per amplifier
 
     def _slot(self, channel_id: int) -> int:
+        """Return the position of a channel in the sample."""
         amp_ch = MAX_AMPLIFIERS * CHANNELS_PER_AMP
         if channel_id >= amp_ch:
             return self.n_amplifiers * CHANNELS_PER_AMP + channel_id - amp_ch
@@ -104,21 +110,26 @@ class Sample:
         return self.value(channel_id) * self.volts_per_bit[channel_id // CHANNELS_PER_AMP]
 
     def amp(self, amplifier: int) -> List[int]:
+        """Return the values of one amplifier."""
         return self.values[amplifier * CHANNELS_PER_AMP:(amplifier + 1) * CHANNELS_PER_AMP]
 
     @property
     def aux(self) -> List[int]:
+        """Values of the auxiliary channels."""
         return self.values[self.n_amplifiers * CHANNELS_PER_AMP:]
 
     @property
     def trigger(self) -> int:
+        """Trigger code."""
         return self.status[0] & 0xFF if self.status else 0
 
     @property
     def inputs(self) -> int:
+        """Digital inputs."""
         return P.status_inputs(self.status[0]) if self.status else 0
 
     def buttons(self) -> List[int]:
+        """Buttons of each amplifier."""
         return [P.status_button(s) for s in self.status]
 
 
@@ -128,6 +139,7 @@ class SampleDecoder:
     def __init__(self, info: P.DeviceInfo, compressed: bool,
                  descriptions: Optional[Sequence[P.AmplifierDescription]] = None,
                  strict: bool = True):
+        """Prepare to decode a stream with the given description."""
         self.info = info
         self.compressed = compressed
         self.strict = strict
@@ -147,15 +159,18 @@ class SampleDecoder:
         return (self.info.volts_per_bit,) * n
 
     def set_descriptions(self, descriptions: Sequence[P.AmplifierDescription]) -> None:
+        """Use the descriptions of the amplifiers for scaling."""
         self.descriptions = list(descriptions)
 
     def add_aux(self, payload: bytes) -> None:
+        """Take auxiliary values into account from the next packet on."""
         for row, new in zip(self._aux, P.parse_aux(payload, self.info.samples_per_packet)):
             for i, v in enumerate(new):
                 if v is not None:
                     row[i] = v
 
     def decode(self, payload: bytes) -> List[Sample]:
+        """Return the samples of one packet."""
         n, ns = self.info.n_amplifiers, self.info.samples_per_packet
         pkt = (P.decode_compressed(payload, n, ns) if self.compressed else P.decode_raw(payload, n, ns))
         self._check_sequence(pkt)
@@ -176,6 +191,7 @@ class SampleDecoder:
         return out
 
     def _check_sequence(self, pkt: P.RawPacket) -> None:
+        """Check that no packet was lost."""
         # One expected counter, advanced by samples_per_packet each packet.
         counter = pkt.counters[0][0] if pkt.n_amplifiers else pkt.counter
         ns = self.info.samples_per_packet
@@ -193,5 +209,6 @@ class SampleDecoder:
 
 
 def iter_messages(parser: StreamParser, chunks) -> Iterator[StreamMessage]:
+    """Yield the messages in a series of received chunks."""
     for chunk in chunks:
         yield from parser.feed(chunk)

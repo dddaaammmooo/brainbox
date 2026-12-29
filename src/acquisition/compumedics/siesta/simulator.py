@@ -51,9 +51,12 @@ def default_montage(rate: int = 256) -> Montage:
 
 
 class SiestaSimulator:
+    """A device in software that accepts a host, obeys commands, and sends samples."""
+
     def __init__(self, serial: int = 1234, bind: str = "127.0.0.1", register_port: int = REGISTER_PORT,
                  control_port: int = 0, montage: Optional[Montage] = None,
                  keepalive_interval: float = 1.0, realtime: bool = True):
+        """Set up the state; :meth:`start` opens the sockets."""
         self.serial = serial & 0xFFFF
         self.bind = bind
         self.register_port = register_port
@@ -88,6 +91,7 @@ class SiestaSimulator:
 
     # --- lifecycle --------------------------------------------------------
     def start(self) -> "SiestaSimulator":
+        """Open the sockets and start the background threads."""
         self._reg = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._reg.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._reg.bind((self.bind, self.register_port))
@@ -105,6 +109,7 @@ class SiestaSimulator:
         return self
 
     def stop(self) -> None:
+        """Stop the threads and close the sockets."""
         self._stop.set()
         for t in self._threads:
             t.join(timeout=2)
@@ -112,13 +117,16 @@ class SiestaSimulator:
             s.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.start()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.stop()
 
     # --- state ------------------------------------------------------------
     def status(self) -> P.GlobalStatus:
+        """Return the current status."""
         sf = 0
         if self.flags & DataRecordFlags.RADIO:
             sf |= StatusFlags.STREAMING
@@ -130,6 +138,7 @@ class SiestaSimulator:
 
     # --- register ---------------------------------------------------------
     def _register_loop(self) -> None:
+        """Answer hosts that want to register."""
         while not self._stop.is_set():
             try:
                 data, src = self._reg.recvfrom(64)
@@ -148,13 +157,16 @@ class SiestaSimulator:
 
     # --- control ----------------------------------------------------------
     def _reply(self, data: bytes) -> None:
+        """Send a packet to the control port of the host."""
         if self.host:
             self._ctl.sendto(data, (self.host[0], self.host[1].control_port))
 
     def send_event(self, text: str = "Button Event") -> None:
+        """Send an event, such as a press of the button."""
         self._reply(P.build_event(self.serial, text))
 
     def _control_loop(self) -> None:
+        """Receive commands."""
         while not self._stop.is_set():
             try:
                 data, src = self._ctl.recvfrom(2048)
@@ -176,6 +188,7 @@ class SiestaSimulator:
             self._handle(pkt)
 
     def _handle(self, pkt: P.ControlPacket) -> None:
+        """Carry out one command and answer it."""
         s, op, pl = self.serial, pkt.opcode, pkt.payload
         if op == Opcode.GLOBAL_STATUS:
             self._reply(P.build_global_status(s, self.status()))
@@ -243,6 +256,7 @@ class SiestaSimulator:
 
     # --- data / keepalive -------------------------------------------------
     def _synth(self, counter: int) -> Dict[int, List[int]]:
+        """Return the raw samples of one frame."""
         out: Dict[int, List[int]] = {}
         for ch in self.montage.channels:
             n = ch.rate
@@ -262,6 +276,7 @@ class SiestaSimulator:
         return out
 
     def _data_loop(self) -> None:
+        """Send samples in real time and keep the registration alive."""
         next_ka = 0.0
         while not self._stop.is_set():
             with self._lock:

@@ -88,6 +88,7 @@ class AuxTag(IntEnum):
 
 
 class OxStatus(IntEnum):
+    """Signal quality that the oximeter reports."""
     GOOD = 0
     MARGINAL = 1
     POOR = 2
@@ -133,6 +134,7 @@ FIRMWARE_OPTIONS_MIN = 0x107    # option changes (SET_OPTIONS) need beacon firmw
 
 @dataclass(frozen=True)
 class Channel:
+    """Fixed properties of one channel."""
     id: int                  # channel number 0..307
     name: str
     kind: str                # eeg, bipolar, highlevel, trigger, dc, pressure, flow, oxstatus, hr, spo2
@@ -142,10 +144,12 @@ class Channel:
 
     @property
     def amplifier(self) -> Optional[int]:
+        """Index of the amplifier, or ``None`` for auxiliary channels."""
         return None if self.headbox is None else self.headbox - 1
 
     @property
     def is_aux(self) -> bool:
+        """Whether the channel belongs to no amplifier."""
         return self.headbox is None
 
     @property
@@ -155,10 +159,12 @@ class Channel:
 
     @property
     def aux_index(self) -> Optional[int]:
+        """Position among the auxiliary channels, or ``None``."""
         return self.id - MAX_AMPLIFIERS * CHANNELS_PER_AMP if self.is_aux else None
 
 
 def _build_channels():
+    """Build the table of all channels."""
     ch = []
     for hb in range(MAX_AMPLIFIERS):
         base = hb * CHANNELS_PER_AMP

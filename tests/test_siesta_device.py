@@ -1,3 +1,5 @@
+"""Tests of the Siesta driver with the simulated device."""
+
 import contextlib
 import datetime as dt
 import io
@@ -16,12 +18,16 @@ SERIAL = 4321
 
 
 class SimulatorTestCase(unittest.TestCase):
+    """Base class with a running simulator."""
+
     def setUp(self):
+        """Start a simulator that stops after the test."""
         self.sim = SiestaSimulator(SERIAL, "127.0.0.1", register_port=0, realtime=False,
                                    keepalive_interval=0.05).start()
         self.addCleanup(self.sim.stop)
 
     def device(self, serial=SERIAL, **kw):
+        """Return a device that talks to the simulator."""
         kw.setdefault("timeout", 1.0)
         dev = SiestaDevice("127.0.0.1", serial, register_port=self.sim.register_port,
                            bind="127.0.0.1", **kw)
@@ -30,7 +36,10 @@ class SimulatorTestCase(unittest.TestCase):
 
 
 class SessionTests(SimulatorTestCase):
+    """Sessions and streams work."""
+
     def test_connect_reads_status_disk_and_montage(self):
+        """Connecting reads the status and the montage."""
         dev = self.device().connect()
         self.assertEqual(dev.link.control_port, self.sim.control_port)
         self.assertFalse(dev.status.streaming)
@@ -42,11 +51,13 @@ class SessionTests(SimulatorTestCase):
         self.assertEqual((rego.keepalive_port, rego.control_port, rego.data_port), dev.link.ports)
 
     def test_wrong_serial_is_ignored(self):
+        """A device with another serial number does not answer."""
         dev = self.device(serial=SERIAL + 1, timeout=0.3)
         with self.assertRaises(SiestaTimeout):
             dev.connect()
 
     def test_stream_frames(self):
+        """Frames arrive with the expected samples."""
         dev = self.device().connect()
         frames = list(dev.stream(max_frames=4))
         self.assertEqual([f.counter for f in frames], [0, 1, 2, 3])
@@ -60,6 +71,7 @@ class SessionTests(SimulatorTestCase):
         self.assertEqual(self.sim.flags, 0)
 
     def test_stream_with_lost_and_duplicated_packets(self):
+        """The stream survives lost and repeated packets."""
         # the decoder needs two frame headers to sync (~10 packets here); losing a
         # packet before that only delays sync, so drop later ones
         self.sim.drop_data = {14}
@@ -72,6 +84,7 @@ class SessionTests(SimulatorTestCase):
         self.assertTrue(any(f.filled for f in frames))
 
     def test_ambulatory_start_and_keep_on_close(self):
+        """A recording on the device goes on after the connection is closed."""
         dev = self.device().connect()
         st = dev.start(ambulatory=True)
         self.assertTrue(st.streaming and st.ambulatory_recording)
@@ -79,6 +92,7 @@ class SessionTests(SimulatorTestCase):
         self.assertEqual(self.sim.flags, DataRecordFlags.AMBULATORY)
 
     def test_retry_after_lost_reply(self):
+        """A command is repeated if its reply is lost."""
         dev = self.device(timeout=0.3).connect(read_montage=False)
         self.sim.drop_replies = 1
         self.assertIsNotNone(dev.global_status())
@@ -86,7 +100,10 @@ class SessionTests(SimulatorTestCase):
 
 
 class CommandTests(SimulatorTestCase):
+    """Settings can be read and changed."""
+
     def test_write_montage_round_trip(self):
+        """A written montage is read back unchanged."""
         dev = self.device().connect()
         m = default_montage(rate=128)
         m.records.append(P.ChannelInfo(13, group_id=1, label="EMG1"))
@@ -98,6 +115,7 @@ class CommandTests(SimulatorTestCase):
         self.assertEqual(P.parse_montage_chunk(P.parse_control(P.build(0, Opcode.WRITE_MONTAGE, wm[-1]))).count, 0)
 
     def test_time_and_info(self):
+        """The clock and the names can be set."""
         dev = self.device().connect(read_montage=False)
         when = dt.datetime(2023, 4, 5, 6, 7, 8)
         dev.set_device_time(when)
@@ -108,6 +126,7 @@ class CommandTests(SimulatorTestCase):
         self.assertIsInstance(dev.time_sync(), P.TimeSyncReply)
 
     def test_impedance_and_cal_signal(self):
+        """The test signals can be switched."""
         dev = self.device().connect(read_montage=False)
         self.assertEqual(dev.impedance_mode(0x0000FF00), 0x0000FF00)
         dev.calibration_signal(True)
@@ -116,6 +135,7 @@ class CommandTests(SimulatorTestCase):
         self.assertEqual(ops[-4:], [Opcode.CAL_VOLTAGE, Opcode.IMPEDANCE, Opcode.CAL_VOLTAGE, Opcode.CAL_SIGNAL])
 
     def test_events_and_heartbeat(self):
+        """Events arrive and heartbeats are sent."""
         dev = self.device(heartbeat_interval=0.05).connect(read_montage=False)
         self.sim.send_event("Button Event")
         dev.global_status()
@@ -128,7 +148,10 @@ class CommandTests(SimulatorTestCase):
 
 
 class CliTests(SimulatorTestCase):
+    """The command line works."""
+
     def run_cli(self, *args):
+        """Run a command and return its result and output."""
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             rc = top_cli.main(["siesta", "--register-port", str(self.sim.register_port), "--bind", "127.0.0.1",
@@ -136,6 +159,7 @@ class CliTests(SimulatorTestCase):
         return rc, buf.getvalue()
 
     def test_status_and_montage(self):
+        """The status and the montage are printed."""
         rc, out = self.run_cli("status", "127.0.0.1", str(SERIAL))
         self.assertEqual(rc, 0)
         self.assertIn("Battery:       6.0 V", out)
@@ -143,12 +167,14 @@ class CliTests(SimulatorTestCase):
         self.assertIn("SpO2", out)
 
     def test_stream_csv(self):
+        """Samples are written as CSV."""
         rc, out = self.run_cli("stream", "127.0.0.1", str(SERIAL), "-d", "1.5", "-c", "C3,SpO2")
         lines = out.strip().splitlines()
         self.assertEqual(lines[0], "frame,index,C3,SpO2")
         self.assertGreater(len(lines), 256)
 
     def test_scan(self):
+        """A scan finds the device."""
         rc, out = self.run_cli("scan", "127.0.0.1", str(SERIAL), "-w", "0.5")
         self.assertIn(f"control port={self.sim.control_port}", out)
 

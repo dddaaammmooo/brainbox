@@ -26,10 +26,12 @@ log = logging.getLogger(__name__)
 
 
 class SiestaTimeout(TimeoutError):
+    """The device did not answer in time."""
     pass
 
 
 def _udp(bind: str, port: int = 0) -> socket.socket:
+    """Open a UDP socket."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     s.bind((bind, port))
@@ -38,9 +40,12 @@ def _udp(bind: str, port: int = 0) -> socket.socket:
 
 
 class SiestaLink:
+    """The UDP connections to one device."""
+
     def __init__(self, host: str, serial: int, register_port: int = REGISTER_PORT,
                  bind: str = "", timeout: float = COMMAND_TIMEOUT_S, retries: int = 3,
                  heartbeat_interval: float = HEARTBEAT_INTERVAL_S):
+        """Remember how to reach the device; :meth:`open` opens the sockets."""
         self.host = host
         self.serial = serial & 0xFFFF
         self.register_port = register_port
@@ -59,6 +64,7 @@ class SiestaLink:
 
     # --- lifecycle --------------------------------------------------------
     def open(self) -> "SiestaLink":
+        """Open the sockets."""
         self.sock_register = _udp(self.bind)
         self.sock_keepalive = _udp(self.bind)
         self.sock_control = _udp(self.bind)
@@ -66,6 +72,7 @@ class SiestaLink:
         return self
 
     def close(self) -> None:
+        """Stop the heartbeat and close the sockets."""
         self._hb_stop.set()
         if self._hb_thread:
             self._hb_thread.join(timeout=1.0)
@@ -77,9 +84,11 @@ class SiestaLink:
                 setattr(self, name, None)
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.open()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()
 
     @property
@@ -106,6 +115,7 @@ class SiestaLink:
         raise SiestaTimeout(f"no rego reply from {self.host}:{self.register_port} (serial {self.serial})")
 
     def _start_heartbeat(self) -> None:
+        """Start the thread that keeps the registration alive."""
         if self._hb_thread or self.heartbeat_interval <= 0:
             return
         self._hb_stop.clear()
@@ -113,6 +123,7 @@ class SiestaLink:
         self._hb_thread.start()
 
     def _heartbeat_loop(self) -> None:
+        """Send heartbeats at regular intervals."""
         while not self._hb_stop.wait(self.heartbeat_interval):
             try:
                 self.send(P.cmd_heartbeat(self.serial))
@@ -121,6 +132,7 @@ class SiestaLink:
                 return
 
     def drain_keepalive(self) -> int:
+        """Discard received keep-alive packets and return how many there were."""
         n = 0
         sock = self.sock_keepalive
         while sock is not None:
@@ -134,6 +146,7 @@ class SiestaLink:
 
     # --- control channel --------------------------------------------------
     def send(self, packet: bytes) -> None:
+        """Send a control packet."""
         if self.control_port is None:
             raise RuntimeError("not registered")
         with self._lock:
@@ -205,6 +218,7 @@ class SiestaLink:
 
     # --- data channel -----------------------------------------------------
     def recv_data(self, timeout: float) -> Optional[bytes]:
+        """Return the next data packet, or ``None`` after the timeout."""
         r, _, _ = select.select([self.sock_data, self.sock_control], [], [], max(0.0, timeout))
         if self.sock_control in r:
             self.recv(0)              # service events / stray replies while streaming

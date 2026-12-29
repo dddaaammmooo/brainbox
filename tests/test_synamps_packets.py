@@ -1,3 +1,5 @@
+"""Tests of the packets of the SynAmps driver."""
+
 import math
 import struct
 import unittest
@@ -8,7 +10,10 @@ from acquisition.compumedics.synamps.constants import (EEPROM_IMAGE_SIZE, MASK_I
 
 
 class IoctlTests(unittest.TestCase):
+    """Requests to the Windows driver are correct."""
+
     def test_ioctl_function_indices_and_methods(self):
+        """The control codes have the right functions and methods."""
         self.assertEqual(decode_ctl_code(Ioctl.GET_PIPE_INFO), (0x22, 0x800, 0, 0))
         self.assertEqual(decode_ctl_code(Ioctl.RESET_PIPE), (0x22, 0x80D, 1, 0))
         self.assertEqual(decode_ctl_code(Ioctl.ABORT_PIPE), (0x22, 0x80F, 1, 0))
@@ -19,6 +24,7 @@ class IoctlTests(unittest.TestCase):
         self.assertEqual(decode_ctl_code(Ioctl.STREAM_READ), (0x22, 0x825, 2, 0))
 
     def test_vendor_request_struct(self):
+        """A vendor request has the right bytes."""
         raw = P.pack_vendor_request(True, 0xAA)
         self.assertEqual(raw, bytes.fromhex("01020001aa000000efbe"))
         self.assertEqual(P.unpack_vendor_request(raw), (True, 0xAA, 0, 0xBEEF))
@@ -26,7 +32,10 @@ class IoctlTests(unittest.TestCase):
 
 
 class CommandTests(unittest.TestCase):
+    """Commands have the right bytes."""
+
     def test_simple_commands(self):
+        """Commands without settings have the right bytes."""
         self.assertEqual(P.cmd_control(ControlOp.START), bytes.fromhex("04000a00"))
         self.assertEqual(P.cmd_control(ControlOp.STOP), bytes.fromhex("04000300"))
         self.assertEqual(P.cmd_pre_setup(), bytes.fromhex("060a00000600"))
@@ -34,6 +43,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(len(P.pad(P.cmd_control(3))), 512)
 
     def test_rate_codes(self):
+        """Sampling rates have the right codes."""
         self.assertEqual(P.rate_code(1000), 0x77)
         self.assertEqual(P.rate_code(10000), 0x00)
         self.assertEqual(P.rate_code(20000), 0x80)
@@ -41,6 +51,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(len({c & 0xFF for c in RATE_CODES.values()}), len(RATE_CODES))
 
     def test_setup_bytes_default(self):
+        """The default setup has the right bytes."""
         s = P.AmpSetup(0, 70, rate=1000)
         pkt = P.encode_setup(s)
         expect = bytes.fromhex(
@@ -53,6 +64,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(s.words_per_point, 72)
 
     def test_setup_options(self):
+        """Each option changes the right byte."""
         s = P.AmpSetup(3, 20, rate=20000, status_word=False, opt_24=1, opt_2ac=True, reg_43=1,
                        reg_47=0x0102, reg_4b=0x0304, excitation_volts=5.0)
         pkt = P.encode_setup(s)
@@ -67,6 +79,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(d.words_per_point, 18)
 
     def test_setup_direct_rate_and_mask_modes(self):
+        """Direct rates and mask modes are encoded."""
         s = P.AmpSetup(0, 8, rate=500, mode=AmpMode.DIRECT_RATE)
         self.assertEqual(P.encode_setup(s)[8], 0x6D)
         m = s.mask()
@@ -79,6 +92,7 @@ class CommandTests(unittest.TestCase):
         self.assertFalse(P.is_setup(P.pad(P.cmd_control(3))))
 
     def test_masks_and_tone(self):
+        """Masks and the impedance tone are encoded."""
         self.assertEqual(P.cmd_mask(bytes(20))[:2], b"\x16\x04")
         self.assertEqual(len(P.cmd_mask(bytes(20))), 0x16)
         self.assertEqual(P.impedance_mask(1, 1)[12:], b"\x55" * 8)
@@ -93,6 +107,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(P.cmd_impedance_tone(), bytes.fromhex("0a000d08000e31000400"))
 
     def test_leds(self):
+        """The LED command has the right bytes."""
         self.assertEqual(P.cmd_leds(), bytes.fromhex("0c0580") + bytes(9))
         self.assertEqual(P.cmd_leds(3, bytes(9), opt_24=1)[2], 0x10)
         b = P.led_bitmap(unipolar=[0, 63], bipolar_g3=[64], bipolar_g4=[65])
@@ -101,13 +116,17 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(b[0], 0x01 | 0x08)
 
     def test_headbox_page(self):
+        """A page of the headbox is encoded."""
         pkt = P.cmd_headbox_page(0x1234, bytes(range(256)))
         self.assertEqual(pkt[:5], bytes.fromhex("0541123400"))
         self.assertEqual(len(pkt), 261)
 
 
 class WaveformTests(unittest.TestCase):
+    """The test waveform is correct."""
+
     def test_sine_scaling(self):
+        """The sine has the right length and size."""
         w = P.test_waveform()
         self.assertEqual(len(w), 1024)
         self.assertEqual(w[0], 0x800)
@@ -116,6 +135,7 @@ class WaveformTests(unittest.TestCase):
         self.assertEqual(P.test_waveform(0, 1)[300], (300 - 512) * -8 if 300 >= 512 else 0x800 - (300 * 8 - 0x800))
 
     def test_pack12_round_trip(self):
+        """12-bit numbers survive packing."""
         w = P.test_waveform()
         packed = P.pack12(w)
         self.assertEqual(len(packed), 1536)
@@ -123,6 +143,7 @@ class WaveformTests(unittest.TestCase):
         self.assertEqual(P.pack12([0xABC, 0x123]), bytes((0xBC, 0x1A, 0x23)))
 
     def test_packets(self):
+        """The waveform is split into the right packets."""
         pkts = P.waveform_packets()
         self.assertEqual(len(pkts), 14)
         self.assertEqual(pkts[0], bytes.fromhex("04000500"))
@@ -134,7 +155,10 @@ class WaveformTests(unittest.TestCase):
 
 
 class EepromTests(unittest.TestCase):
+    """The EEPROM is encoded correctly."""
+
     def test_layout(self):
+        """The fields are in the right place."""
         img = P.EepromImage()
         img.description = P.Description(fw_rev="21", digital_pn="8548", digital_sn="1234")
         img.calibration[69] = P.CalEntry(1.5, 2.0, -3.0, 0.5)
@@ -153,6 +177,7 @@ class EepromTests(unittest.TestCase):
         self.assertTrue(back.gains_plausible() and back.full_64)
 
     def test_write_image_header(self):
+        """An image to be written gets a valid header."""
         img = P.EepromImage(header=b"XXXXXXXX", valid=0)
         raw = img.pack_for_write()
         self.assertEqual(raw[:8], bytes.fromhex("c06e0b0500000000"))
@@ -162,7 +187,10 @@ class EepromTests(unittest.TestCase):
 
 
 class StreamTests(unittest.TestCase):
+    """The stream is decoded and scaled correctly."""
+
     def test_points_round_trip(self):
+        """Samples survive encoding and decoding."""
         data = P.encode_point(1, [-5, 8388607], 0x00028001) + P.encode_point(2, [-8388608, 0], 0)
         pts = P.parse_points(data, 2, True)
         self.assertEqual(pts[0], P.Point(1, (-5, 8388607), 0x00028001))
@@ -174,6 +202,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(P.parse_points(P.encode_point(7, [1, 2, 3]), 3, False)[0].status, None)
 
     def test_counter_check(self):
+        """A gap in the counter is an error."""
         chk = P.CounterCheck(2)
         chk.check([P.Point(1, ()), P.Point(2, ())])
         with self.assertRaises(P.SequenceError) as cm:
@@ -181,6 +210,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual((cm.exception.headbox, cm.exception.expected, cm.exception.received), (2, 3, 4))
 
     def test_scaling(self):
+        """Counts are calibrated and scaled correctly."""
         self.assertEqual(P.calibrate(-7, 0.5, 1.0), -7)        # trunc toward zero, like _ftol
         self.assertEqual(P.calibrate(100, 10.0, 1.5), 135)
         img = P.EepromImage(dc_gain=10.0, ac_gain=2000.0)
@@ -194,6 +224,7 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(slot_name(5, 1), "70")
 
     def test_impedance_formula(self):
+        """A known signal gives the expected impedance."""
         fs, res = 10000, 0.0298
         for rt, (k, c) in ((False, (1.86e6, 10.0)), (True, (3.9e6, 1.0))):
             z = 12.0

@@ -27,11 +27,14 @@ log = logging.getLogger(__name__)
 
 
 class NeuvoSimulator:
+    """An amplifier in software with beacons, commands, and a sample stream."""
+
     def __init__(self, bind: str = "127.0.0.1", port: int = CONTROL_PORT, n_amplifiers: int = 1,
                  samples_per_packet: int = 20, compressed: bool = True, default_rate: int = 10000,
                  serial: int = 31337, name: str = "Sim Neuvo",
                  beacon_target: Optional[Tuple[str, int]] = None, config_port: Optional[int] = None,
                  beacon_interval: float = 0.5, realtime: bool = True):
+        """Set up the state; :meth:`start` opens the sockets."""
         if not 0 <= n_amplifiers <= MAX_AMPLIFIERS:
             raise ValueError("n_amplifiers must be 0..4")
         self.bind = bind
@@ -69,6 +72,7 @@ class NeuvoSimulator:
 
     # --- lifecycle --------------------------------------------------------
     def start(self) -> "NeuvoSimulator":
+        """Open the sockets and start the background threads."""
         self._srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._srv.bind((self.bind, self.port))
@@ -88,6 +92,7 @@ class NeuvoSimulator:
         return self
 
     def stop(self) -> None:
+        """Stop the threads and close the sockets."""
         self._stop.set()
         for t in self._threads:
             t.join(2)
@@ -99,18 +104,22 @@ class NeuvoSimulator:
                     pass
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.start()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.stop()
 
     def _spawn(self, fn, *args):
+        """Run a function in a background thread."""
         t = threading.Thread(target=fn, args=args, daemon=True)
         t.start()
         self._threads.append(t)
 
     # --- TCP --------------------------------------------------------------
     def _accept_loop(self):
+        """Accept one client at a time and turn others away."""
         while not self._stop.is_set():
             try:
                 conn, peer = self._srv.accept()
@@ -129,6 +138,7 @@ class NeuvoSimulator:
             self._spawn(self._client_loop, conn)
 
     def _send(self, conn: socket.socket, msg_type: int, payload: bytes) -> None:
+        """Send one message, unless the client has gone."""
         if self._tx_dead:
             return
         with self._send_lock:
@@ -140,6 +150,7 @@ class NeuvoSimulator:
                 self._tx_dead = True
 
     def _client_loop(self, conn: socket.socket):
+        """Carry out commands and send samples until the client leaves."""
         conn.settimeout(0.05)
         buf = bytearray()
         self._tx_dead = False
@@ -185,6 +196,7 @@ class NeuvoSimulator:
             self._client = None
 
     def _handle(self, conn, cmd: int, words: Tuple[int, ...]) -> None:
+        """Carry out one command."""
         self.commands.append((cmd, words))
         arg = words[0] if words else 0
         if cmd == Command.ACQUIRE:
@@ -214,6 +226,7 @@ class NeuvoSimulator:
         return False
 
     def _set_acquire(self, on: bool, rate: Optional[int]) -> None:
+        """Start or stop the stream."""
         if on and not self.acquiring:
             self._counter = 1
         self.acquiring = on
@@ -239,6 +252,7 @@ class NeuvoSimulator:
 
     @staticmethod
     def simulated_kohm(ch: int) -> float:
+        """Return the impedance that a channel pretends to have."""
         return 1.0 + (ch % 16)
 
     def impedance_p2p_uv(self, amp: int, ch: int) -> float:
@@ -250,11 +264,13 @@ class NeuvoSimulator:
         return (20.0e6 + 2.0e6 * k) / (10010.0 + k)
 
     def status_word(self, amp: int, n: int) -> int:
+        """Return the triggers and digital inputs at sample ``n``."""
         trig = 1 if amp == 0 and n % 1000 < 10 else 0
         inputs_inverted = 0xFF          # no digital input active
         return trig | inputs_inverted << 8
 
     def _send_data(self, conn, npkt: int) -> None:
+        """Send one packet of samples, and now and then auxiliary data."""
         ns = self.info.samples_per_packet
         n_amp = self.info.n_amplifiers
         base = self._counter
@@ -276,6 +292,7 @@ class NeuvoSimulator:
 
     # --- UDP discovery / config -------------------------------------------
     def _beacon_loop(self):
+        """Send beacons at regular intervals."""
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
         try:
@@ -289,6 +306,7 @@ class NeuvoSimulator:
             s.close()
 
     def _config_loop(self):
+        """Receive configuration records and apply them."""
         while not self._stop.is_set():
             try:
                 data, src = self._cfg.recvfrom(2048)
@@ -315,6 +333,7 @@ class NeuvoSimulator:
 
 
 def run_forever(sim: NeuvoSimulator) -> None:
+    """Run a simulator until interrupted."""
     with sim:
         try:
             while True:

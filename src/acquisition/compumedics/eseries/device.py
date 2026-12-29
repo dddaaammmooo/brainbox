@@ -32,8 +32,11 @@ log = logging.getLogger(__name__)
 
 
 class ESeriesDevice:
+    """One E-Series amplifier: commands, configuration, and samples."""
+
     def __init__(self, device_id: int, endpoints: Endpoints = Endpoints(),
                  command_delay: Optional[float] = None, repeat_delay: Optional[float] = None):
+        """Remember how to reach the device; :meth:`connect` opens the sockets."""
         if not 0 <= device_id <= 0xFFFF:
             raise ValueError("device id must fit in 16 bits")
         self.device_id = device_id
@@ -48,6 +51,7 @@ class ESeriesDevice:
 
     @property
     def name(self) -> str:
+        """Name of the device as the vendor's software shows it."""
         return f"E-Series ({self.device_id})"
 
     # --- session ----------------------------------------------------------
@@ -70,6 +74,7 @@ class ESeriesDevice:
         self._command().send(P.cmd_start(self.device_id))
 
     def _command(self) -> CommandChannel:
+        """Return the command channel, or raise an error if not connected."""
         if self._cmd is None:
             raise RuntimeError("not connected")
         return self._cmd
@@ -120,6 +125,7 @@ class ESeriesDevice:
             self.set_electrode_leds(0)
 
     def set_electrode_leds(self, mask: int) -> None:
+        """Light the headbox LEDs of the electrodes in ``mask``."""
         for pkt in P.cmd_electrode_leds(self.device_id, mask):
             self._command().send(pkt)
 
@@ -167,6 +173,7 @@ class ESeriesDevice:
 
     # --- acquisition ------------------------------------------------------
     def _receiver(self) -> StreamReceiver:
+        """Return the receiver, or raise an error if not connected."""
         if self._rx is None:
             raise RuntimeError("not connected")
         return self._rx
@@ -188,9 +195,11 @@ class ESeriesDevice:
 
     @property
     def stats(self) -> Dict[str, int]:
+        """Counts of received, dropped, and filled packets."""
         return dict(self._receiver().filler.stats)
 
     def close(self) -> None:
+        """Switch the calibration signal off and close all sockets."""
         if self._cmd is not None:
             if self.cal_on:
                 try:
@@ -205,7 +214,9 @@ class ESeriesDevice:
             self._rx = None
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()

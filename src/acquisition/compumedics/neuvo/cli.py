@@ -8,6 +8,7 @@ from .constants import (BEACON_GROUP, BEACON_PORT, CHANNELS, CHANNELS_BY_NAME, C
 
 
 def register(subparsers) -> None:
+    """Add the ``neuvo`` commands to the command line parser."""
     p = subparsers.add_parser("neuvo", help="Neuvo EEG amplifier (Ethernet)")
     p.add_argument("--port", type=int, default=CONTROL_PORT, help="TCP control/data port")
     p.add_argument("--revision", type=float, default=DEFAULT_REVISION,
@@ -76,11 +77,13 @@ def register(subparsers) -> None:
 
 
 def _device(a):
+    """Return the device chosen on the command line."""
     from .device import NeuvoDevice
     return NeuvoDevice(a.address, a.port, a.revision)
 
 
 def _scan(a):
+    """List the amplifiers whose beacons are heard."""
     from .discovery import scan
     found = scan(a.timeout, a.beacon_port, a.group, a.interface)
     if not found:
@@ -92,6 +95,7 @@ def _scan(a):
 
 
 def _status(a):
+    """Print what the amplifier says about itself."""
     with _device(a) as dev:
         info = dev.info
         print(f"Amplifiers:          {info.n_amplifiers}\nSamples per packet:  {info.samples_per_packet}\n"
@@ -105,6 +109,7 @@ def _status(a):
 
 
 def _stream(a):
+    """Write samples as CSV."""
     out = open(a.output, "w", newline="") if a.output else sys.stdout
     w = csv.writer(out)
     with _device(a) as dev:
@@ -127,6 +132,7 @@ def _stream(a):
 
 
 def _impedance(a):
+    """Print the impedance of each electrode."""
     with _device(a) as dev:
         z = dev.impedance(a.packets, not a.no_leds)
     for cid, ohms in sorted(z.items()):
@@ -134,6 +140,7 @@ def _impedance(a):
 
 
 def _find(a):
+    """Wait for the beacon of the amplifier with the given serial number."""
     from .discovery import listen
     for b in listen(a.timeout, a.beacon_port, a.group, a.interface):
         if b.serial == a.serial:
@@ -143,12 +150,14 @@ def _find(a):
 
 
 def _confirm(a) -> bool:
+    """Ask before changing the configuration of the amplifier."""
     if a.yes:
         return True
     return input("This will change the configuration and the Neuvo will restart. Continue? [y/N] ").lower() == "y"
 
 
 def _set_ip(a):
+    """Change the network settings."""
     from .discovery import set_network
     b = _find(a)
     if b is None or not _confirm(a):
@@ -165,6 +174,7 @@ def _set_ip(a):
 
 
 def _set_options(a):
+    """Change the access code and the logging options."""
     from .discovery import set_options
     b = _find(a)
     if b is None or not _confirm(a):
@@ -183,6 +193,7 @@ def _set_options(a):
 
 
 def _simulate(a):
+    """Run a simulated amplifier until interrupted."""
     from .simulator import NeuvoSimulator, run_forever
     sim = NeuvoSimulator(a.bind, a.port, a.amplifiers, compressed=not a.raw, serial=a.serial, name=a.name,
                          beacon_target=(a.beacon_to, a.beacon_port), config_port=a.config_port)

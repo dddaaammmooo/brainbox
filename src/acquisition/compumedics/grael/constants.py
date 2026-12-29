@@ -25,12 +25,14 @@ class DeviceModel(IntEnum):
 
     @property
     def label(self) -> str:
+        """Name of the model."""
         return {
             0x12: "Grael v2", 0x16: "Grael EEG v2", 0x17: "Grael PSG", 0x18: "Grael LT",
         }[int(self)]
 
 
 class Opcode(IntEnum):
+    """Commands of the control protocol."""
     GET_STATUS = fourcc("DSts")
     NONVOLATILE = fourcc("PROM")    # read vs write by length
     SET_DATA_RATE = fourcc("Rate")
@@ -56,6 +58,7 @@ class Result(IntEnum):
 
     @classmethod
     def describe(cls, code: int) -> str:
+        """Return the name of a result code, also of an unknown one."""
         try:
             return cls(code).name
         except ValueError:
@@ -92,6 +95,7 @@ STATUS_WORD = 58          # int32; meaning unknown
 
 @dataclass(frozen=True)
 class Channel:
+    """Fixed properties of one channel."""
     id: int
     name: str
     unit: str
@@ -107,6 +111,7 @@ class Channel:
 
     @property
     def is_float(self) -> bool:
+        """Whether the channel is sent as a float in volts instead of as an integer."""
         return self.id < NUM_FLOAT_CHANNELS
 
 
@@ -122,6 +127,7 @@ _EEG_NAMES = [
 
 
 def _build_channels():
+    """Build the table of all channels."""
     ch = [Channel(i, n, "V", "eeg", _EEG_RATES, _EEG_RANGES) for i, n in enumerate(_EEG_NAMES)]
     bip = ["ECG", "Leg/L", "Leg/R"] + [f"Channel {i + 1}" for i in range(35, 48)]
     ch += [Channel(32 + i, n, "V", "bipolar", _EEG_RATES, _EEG_RANGES) for i, n in enumerate(bip)]

@@ -25,9 +25,12 @@ log = logging.getLogger(__name__)
 
 
 class GraelDevice:
+    """One Grael amplifier: status, settings, test signals, and samples."""
+
     def __init__(self, address: str, device_id: int, control_port: int = CONTROL_PORT,
                  stream_port: int = STREAM_PORT, broadcast_addr: str = "255.255.255.255",
                  timeout: float = 6.0):
+        """Open the control sockets; nothing is sent yet."""
         self.address = address
         self.device_id = device_id
         self.stream_port = stream_port
@@ -38,17 +41,21 @@ class GraelDevice:
 
     @classmethod
     def from_beacon(cls, beacon: P.Beacon, **kw) -> "GraelDevice":
+        """Create a device from what :func:`scan` has found."""
         return cls(beacon.address, beacon.device_id, **kw)
 
     # --- information ------------------------------------------------------
     def status(self) -> P.StatusInfo:
+        """Ask for the status."""
         return P.parse_status(self._ctl.request(P.cmd_get_status(self.device_id)))
 
     def read_prom(self, page: int):
+        """Read one page of the non-volatile memory."""
         return P.parse_prom_reply(self._ctl.request(P.cmd_read_prom(self.device_id, page)))
 
     # --- configuration ----------------------------------------------------
     def set_name(self, name: str) -> None:
+        """Rename the device."""
         self._ctl.request(P.cmd_set_name(self.device_id, name))
 
     def get_ip_config(self) -> Tuple[str, str, str]:
@@ -67,6 +74,7 @@ class GraelDevice:
 
     # --- signals ----------------------------------------------------------
     def set_data_rate(self, rate: int, resp_impedance: bool = False) -> None:
+        """Set the master sampling rate in Hz."""
         if rate not in DATA_RATES:
             raise ValueError(f"rate must be one of {DATA_RATES}")
         reply = self._ctl.request(P.cmd_set_data_rate(self.device_id, rate, resp_impedance), check=False)
@@ -85,6 +93,7 @@ class GraelDevice:
         self._ctl.request(P.cmd_set_waveform(self.device_id, Waveform.IMPEDANCE, param))
 
     def test_signal_off(self) -> None:
+        """Switch off the calibration signal and the impedance tone."""
         self._ctl.request(P.cmd_set_waveform(self.device_id, Waveform.OFF, 0))
 
     def set_impedance_leds(self, mask_lo: int, mask_hi: int = 0) -> None:
@@ -93,18 +102,21 @@ class GraelDevice:
 
     # --- acquisition ------------------------------------------------------
     def start(self, rate: int = 256, resp_impedance: bool = False) -> StreamClient:
+        """Set the rate and open the sample stream."""
         self.set_data_rate(rate, resp_impedance)
         self._stream = StreamClient(self.address, self.stream_port)
         self._stream.connect()
         return self._stream
 
     def stop(self) -> None:
+        """Close the sample stream."""
         if self._stream is not None:
             self._stream.close()
             self._stream = None
 
     def stream(self, rate: int = 256, duration: Optional[float] = None,
                resp_impedance: bool = False) -> Iterator[Frame]:
+        """Yield frames for ``duration`` seconds, or without an end."""
         client = self.start(rate, resp_impedance)
         try:
             yield from client.frames(duration)
@@ -112,12 +124,15 @@ class GraelDevice:
             self.stop()
 
     def close(self) -> None:
+        """Close the stream and the control sockets."""
         self.stop()
         self._ctl.close()
         self._bcast.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()

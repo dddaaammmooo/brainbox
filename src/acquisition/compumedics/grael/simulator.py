@@ -23,10 +23,13 @@ log = logging.getLogger(__name__)
 
 
 class GraelSimulator:
+    """A device in software with beacons, the control protocol, and a sample stream."""
+
     def __init__(self, device_id: int = 0x00C0FFEE, name: str = "Sim Grael",
                  bind: str = "127.0.0.1", control_port: int = CONTROL_PORT,
                  stream_port: int = STREAM_PORT, beacon_target: Tuple[str, int] = ("127.0.0.1", BEACON_PORT),
                  beacon_interval: float = 1.0, model: int = DeviceModel.GRAEL_PSG):
+        """Set up the state; :meth:`start` opens the sockets."""
         self.device_id = device_id
         self.name = name
         self.bind = bind
@@ -49,6 +52,7 @@ class GraelSimulator:
 
     # --- lifecycle --------------------------------------------------------
     def start(self) -> "GraelSimulator":
+        """Open the sockets and start the background threads."""
         self._udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self._udp.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._udp.bind((self.bind, self.control_port))
@@ -65,6 +69,7 @@ class GraelSimulator:
         return self
 
     def stop(self) -> None:
+        """Stop the threads and close the sockets."""
         self._stop.set()
         for t in self._threads:
             t.join(timeout=2)
@@ -72,13 +77,16 @@ class GraelSimulator:
         self._tcp.close()
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self.start()
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.stop()
 
     # --- beacon -----------------------------------------------------------
     def _beacon_loop(self):
+        """Send beacons at regular intervals."""
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         pkt = lambda: P.build_beacon(self.model, self.device_id, 0x0002_0001, self.ip[0], self.name)
@@ -92,11 +100,13 @@ class GraelSimulator:
 
     # --- control ----------------------------------------------------------
     def _status(self) -> P.StatusInfo:
+        """Return the current status."""
         flags = StatusFlags.OXIMETER_PRESENT | (StatusFlags.STREAMING if self._streaming_to else 0)
         return P.StatusInfo((2, 1), "00:11:22:AB:CD:EF", (3, 5), 42, self.ip[0], self.ip[1], self.ip[2],
                             self._streaming_to, StatusFlags(flags), self.name)
 
     def _control_loop(self):
+        """Receive commands and answer them."""
         while not self._stop.is_set():
             try:
                 data, src = self._udp.recvfrom(2048)
@@ -119,6 +129,7 @@ class GraelSimulator:
             self._udp.sendto(self._handle(op, payload), src)
 
     def _handle(self, op: int, payload: bytes) -> bytes:
+        """Carry out one command and return the reply."""
         d = self.device_id
         if op == Opcode.GET_STATUS:
             return P.build_status_reply(d, self._status())
@@ -155,6 +166,7 @@ class GraelSimulator:
 
     # --- stream -----------------------------------------------------------
     def _stream_loop(self):
+        """Accept one stream client at a time."""
         while not self._stop.is_set():
             try:
                 conn, addr = self._tcp.accept()
@@ -170,6 +182,7 @@ class GraelSimulator:
                 conn.close()
 
     def _serve_stream(self, conn: socket.socket):
+        """Send frames in real time until the client leaves."""
         seq, t0 = 0, time.monotonic()
         while not self._stop.is_set():
             rate = self.rate or 256

@@ -47,6 +47,7 @@ STREAM_RING_DEFAULT = 0x800000           # u32[1] (optional): ring size, clamped
 
 
 def ctl_code(device_type: int, function: int, method: int, access: int = 0) -> int:
+    """Build a Windows I/O control code."""
     return (device_type << 16) | (access << 14) | (function << 2) | method
 
 
@@ -76,6 +77,7 @@ class Ioctl(IntEnum):
 
 # --- vendor requests on EP0 ------------------------------------------------------
 class VendorRequest(IntEnum):
+    """Vendor requests on the control pipe."""
     PORT_NUMBER = 0xAA                   # IN, 1 byte: amplifier/port position
     EEPROM = 0xA9                        # IN read / OUT write of the configuration EEPROM
 
@@ -105,12 +107,14 @@ RESTRICTED_32CH_MAX_SLOT = 31            # 32-channel model: slots 0..31 only, n
 
 
 class ChannelType(IntEnum):
+    """Kinds of inputs."""
     UNIPOLAR = 0
     BIPOLAR = 1
     HIGH_LEVEL = 2
 
 
 def slot_type(slot: int) -> ChannelType:
+    """Return the kind of input at a position of the headbox."""
     if slot in HIGH_LEVEL_SLOTS:
         return ChannelType.HIGH_LEVEL
     if slot in BIPOLAR_SLOTS:
@@ -153,6 +157,7 @@ CUSTOM_MASK_MODES = (1, 2, 5, 9)          # modes that build the 20-byte block f
 
 # --- control packets ("04 00 XX 00") -------------------------------------------
 class ControlOp(IntEnum):
+    """Operations of the control command."""
     STOP = 0x03          # stop / idle; also ends a waveform upload
     LOAD_WAVEFORM = 0x05  # precedes the 12 test-waveform packets
     START = 0x0A         # start acquisition; send to the first (master) amp only

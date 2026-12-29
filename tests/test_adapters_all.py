@@ -67,6 +67,7 @@ def test_brainvision_rda_loopback_tcp() -> None:
     data_pkt = encode_rda_data32(block_num=1, samples_ch_by_pt=data_mat, markers=[(5, 1, "S 1")])
 
     def _serve() -> None:
+        """Send the prepared messages to one client."""
         conn, _ = srv.accept()
         with conn:
             conn.sendall(start_pkt + data_pkt)
@@ -103,6 +104,7 @@ def test_biosemi_activetwo_loopback_tcp() -> None:
         raw_bytes += (-1000).to_bytes(3, "little", signed=True)
 
     def _serve() -> None:
+        """Send the prepared samples to one client."""
         conn, _ = srv.accept()
         with conn:
             conn.sendall(bytes(raw_bytes))
@@ -147,6 +149,7 @@ def test_openbci_cyton_loopback_tcp() -> None:
     received_cmds = bytearray()
 
     def _serve() -> None:
+        """Receive the start command and send the prepared packets."""
         conn, _ = srv.accept()
         with conn:
             cmd = conn.recv(16)
@@ -176,6 +179,7 @@ def _read_cyton_blocks(stream: bytes, n_blocks: int = 1, **options: Any) -> list
     srv.listen(1)
 
     def _serve() -> None:
+        """Send the prepared stream to one client."""
         conn, _ = srv.accept()
         with conn:
             conn.recv(16)
@@ -309,19 +313,26 @@ def test_universal_lsl_and_brainflow_adapters() -> None:
     """Verify LSLInletAdapter and BrainFlowAdapter with injected mock backends."""
 
     class _MockLSLInfo:
+        """Description of an LSL stream."""
+
         def name(self) -> str:
+            """Return the name of the stream."""
             return "LabEEG"
 
         def channel_count(self) -> int:
+            """Return the number of channels."""
             return 2
 
         def nominal_srate(self) -> float:
+            """Return the sampling rate."""
             return 256.0
 
         def source_id(self) -> str:
+            """Return the identifier of the source."""
             return "lsl-001"
 
         def as_xml(self) -> str:
+            """Return the channel labels and units as XML."""
             return (
                 "<info><desc><channels>"
                 "<channel><label>C3</label><unit>V</unit><type>EEG</type></channel>"
@@ -330,10 +341,14 @@ def test_universal_lsl_and_brainflow_adapters() -> None:
             )
 
     class _MockInlet:
+        """An LSL inlet without a network."""
+
         def info(self) -> _MockLSLInfo:
+            """Return the description of the stream."""
             return _MockLSLInfo()
 
         def pull_chunk(self, timeout: float = 1.0, max_samples: int = 16) -> tuple[list[list[float]], list[float]]:
+            """Return a few samples with their times."""
             return ([[1e-5, -1e-5]] * max_samples, [100.0 + i / 256.0 for i in range(max_samples)])
 
     lsl_dev = create_device("lsl/inlet", inlet=_MockInlet(), chunk_samples=16)
@@ -345,16 +360,22 @@ def test_universal_lsl_and_brainflow_adapters() -> None:
         assert np.allclose(blk.channels[0], 1e-5)
 
     class _MockBrainFlowBoard:
+        """A BrainFlow board without hardware."""
+
         def prepare_session(self) -> None:
+            """Do nothing."""
             pass
 
         def start_stream(self) -> None:
+            """Do nothing."""
             pass
 
         def stop_stream(self) -> None:
+            """Do nothing."""
             pass
 
         def get_board_data(self, n: int) -> np.ndarray:
+            """Return samples in the layout of BrainFlow."""
             # BrainFlow returns microvolts (50 uV -> 5e-5 V)
             return np.full((2, n), 50.0, dtype=np.float64)
 

@@ -34,10 +34,12 @@ class ProtocolError(ValueError):
 # --- framing ------------------------------------------------------------------
 
 def pack_header(msg_type: int, length: int) -> bytes:
+    """Build the header of a message."""
     return HEADER.pack(msg_type & 0xFFFFFFFF, length & 0xFFFFFFFF)
 
 
 def unpack_header(data: bytes) -> Tuple[int, int]:
+    """Return type and length from the header of a message."""
     if len(data) < HEADER_SIZE:
         raise ProtocolError(f"header needs 8 bytes, got {len(data)}")
     return HEADER.unpack_from(data)
@@ -56,6 +58,7 @@ def build_command(cmd: int, *words: int) -> bytes:
 
 
 def parse_command(data: bytes) -> Tuple[int, Tuple[int, ...]]:
+    """Return the number of a command and its parameters."""
     cmd, n = unpack_header(data)
     if len(data) < HEADER_SIZE + 4 * n:
         raise ProtocolError(f"command 0x{cmd:X} truncated: {n} words announced")
@@ -63,6 +66,7 @@ def parse_command(data: bytes) -> Tuple[int, Tuple[int, ...]]:
 
 
 def cmd_acquire(on: bool) -> bytes:
+    """Build the command that starts or stops the stream."""
     return build_command(Command.ACQUIRE, int(bool(on)))
 
 
@@ -80,26 +84,32 @@ def start_stop_command(on: bool, rate: int, revision: float) -> bytes:
 
 
 def cmd_impedance(on: bool) -> bytes:
+    """Build the command that switches the impedance test signal."""
     return build_command(Command.IMPEDANCE, int(bool(on)))
 
 
 def cmd_cal_signal(on: bool) -> bytes:
+    """Build the command that switches the calibration signal."""
     return build_command(Command.CAL_SIGNAL, int(bool(on)))
 
 
 def cmd_photic_enable(on: bool) -> bytes:
+    """Build the command that switches the photic stimulator."""
     return build_command(Command.PHOTIC_ENABLE, int(bool(on)))
 
 
 def cmd_photic_params(frequency: int, brightness: int) -> bytes:
+    """Build the command that sets the frequency and brightness of the flashes."""
     return build_command(Command.PHOTIC_PARAMS, frequency, brightness)
 
 
 def cmd_get_descriptions() -> bytes:
+    """Build the command that asks for the descriptions of the amplifiers."""
     return build_command(Command.GET_DESCRIPTIONS, 0)
 
 
 def cmd_time_sync(host_ms: int) -> bytes:
+    """Build the command that sends the time of the host in milliseconds."""
     return build_command(Command.TIME_SYNC, host_ms)
 
 
@@ -132,6 +142,7 @@ class DeviceInfo:
     offsets: List[List[float]] = field(default_factory=list)
 
     def __post_init__(self):
+        """Fill in neutral gains and offsets if none are given."""
         if not self.gains:
             self.gains = [[1.0] * CHANNELS_PER_AMP for _ in range(MAX_AMPLIFIERS)]
         if not self.offsets:
@@ -143,6 +154,7 @@ class DeviceInfo:
         return self.words_per_packet * 6
 
     def encode(self) -> bytes:
+        """Return the message as bytes."""
         body = _INFO_HEAD.pack(self.n_amplifiers, self.volts_per_bit, self.words_per_packet,
                                self.unknown_0c, self.samples_per_packet)
         g = [v for amp in self.gains for v in amp]
@@ -151,6 +163,7 @@ class DeviceInfo:
 
 
 def parse_info(payload: bytes) -> DeviceInfo:
+    """Decode the description of the stream."""
     if len(payload) < INFO_SIZE:
         raise ProtocolError(f"INFO needs {INFO_SIZE} bytes, got {len(payload)}")
     n, vpb, words, unk, nsamp = _INFO_HEAD.unpack_from(payload)
@@ -169,6 +182,7 @@ def parse_short_info(payload: bytes) -> DeviceInfo:
 
 
 def encode_short_info(info: DeviceInfo) -> bytes:
+    """Encode only the head of the description, without gains and offsets."""
     return _INFO_HEAD.pack(info.n_amplifiers, info.volts_per_bit, info.words_per_packet,
                            info.unknown_0c, info.samples_per_packet)
 
@@ -182,6 +196,7 @@ _DESC_STRINGS = (("fw_rev", 0x00, 6), ("ab_pn", 0x06, 10), ("ab_sn", 0x10, 10), 
 
 
 def _wstr(raw: bytes) -> str:
+    """Decode a UTF-16 string that ends with a zero."""
     s = raw.decode("utf-16le", "replace")
     return s.split("\0", 1)[0]
 
@@ -205,6 +220,7 @@ class AmplifierDescription:
 
     @property
     def present(self) -> bool:
+        """Whether there is an amplifier at this position."""
         return self.dc_gain > 0
 
     @property
@@ -214,9 +230,11 @@ class AmplifierDescription:
 
     @property
     def new_digital_board(self) -> bool:
+        """Whether the amplifier has the newer digital board."""
         return self.db_pn == NEW_DIGITAL_BOARD_PN
 
     def encode(self) -> bytes:
+        """Return the description as bytes."""
         out = bytearray(AMP_DESCRIPTION_SIZE)
         for name, off, size in _DESC_STRINGS:
             raw = getattr(self, name).encode("utf-16le")[:size - 2]
@@ -226,6 +244,7 @@ class AmplifierDescription:
 
 
 def parse_descriptions(payload: bytes) -> List[AmplifierDescription]:
+    """Decode the descriptions of all amplifiers."""
     if len(payload) < DESCRIPTIONS_SIZE:
         raise ProtocolError(f"DESCRIPTIONS needs {DESCRIPTIONS_SIZE} bytes, got {len(payload)}")
     out = []
@@ -238,6 +257,7 @@ def parse_descriptions(payload: bytes) -> List[AmplifierDescription]:
 
 
 def encode_descriptions(descs: Sequence[AmplifierDescription]) -> bytes:
+    """Encode the descriptions of all amplifiers."""
     descs = list(descs) + [AmplifierDescription()] * (MAX_AMPLIFIERS - len(descs))
     return b"".join(d.encode() for d in descs[:MAX_AMPLIFIERS])
 
@@ -254,10 +274,12 @@ class TimeSyncReply:
     device_ns: int
 
     def encode(self) -> bytes:
+        """Return the reply as bytes."""
         return struct.pack("<IIQ", self.word0, self.word1, self.device_ns)
 
 
 def parse_time_sync(payload: bytes) -> TimeSyncReply:
+    """Decode the reply with the time of the amplifier."""
     if len(payload) < TIME_SYNC_SIZE:
         raise ProtocolError("TIME_SYNC needs 16 bytes")
     return TimeSyncReply(*struct.unpack_from("<IIQ", payload))
@@ -313,6 +335,7 @@ def build_aux(records: Sequence[Sequence[Tuple[int, bytes]]]) -> bytes:
 
 
 def oximeter_record(status_bits: int, pulse: int, spo2: int) -> Tuple[int, bytes]:
+    """Build an auxiliary record with oximeter values."""
     return AuxTag.OXIMETER, bytes([status_bits & 0xFF, pulse & 0xFF, (pulse >> 8) & 0xFF, spo2 & 0xFF])
 
 
@@ -335,10 +358,12 @@ class RawPacket:
 
     @property
     def n_amplifiers(self) -> int:
+        """Number of amplifiers in the packet."""
         return len(self.raw)
 
     @property
     def n_samples(self) -> int:
+        """Number of samples in the packet."""
         return len(self.raw[0]) if self.raw else 0
 
 
@@ -452,6 +477,7 @@ def calibrate(raw: int, gain: float, offset: float) -> int:
 
 
 def status_trigger(status: int) -> int:
+    """Return the trigger code from a status word."""
     return status & 0xFF
 
 
@@ -461,6 +487,7 @@ def status_inputs(status: int) -> int:
 
 
 def status_button(status: int) -> int:
+    """Return the buttons from a status word."""
     return (status >> 16) & 0xFF
 
 
@@ -495,6 +522,7 @@ def impedance_led_mask(bad_channels: Iterable[int]) -> bytes:
 
 
 def threshold_code(index: int) -> int:
+    """Return the code of an impedance threshold for the LED command."""
     return IMPEDANCE_THRESHOLD_CODES[index] if 0 <= index < len(IMPEDANCE_THRESHOLD_CODES) else 0x08
 
 
@@ -540,17 +568,21 @@ class Beacon:
 
     @property
     def address(self) -> str:
+        """Address of the amplifier, or of the sender if it has none yet."""
         return self.ip if self.ip != "0.0.0.0" else self.source[0]
 
     @property
     def option_flags(self) -> OptionFlags:
+        """Option flags that are set."""
         return OptionFlags(self.options & 0xF0000)
 
     @property
     def pin(self) -> int:
+        """Access code."""
         return self.options & 0xFFFF
 
     def encode(self) -> bytes:
+        """Return the beacon as bytes."""
         name = self.name.encode("utf-16le")[:126].ljust(128, b"\0")
         return _BEACON.pack(self.command, self.word1, self.serial, self.dhcp,
                             _ip(self.ip), _ip(self.netmask), _ip(self.gateway), name,
@@ -558,10 +590,12 @@ class Beacon:
 
 
 def _ip(v) -> int:
+    """Return an address as a number."""
     return v if isinstance(v, int) else ip_to_u32(v)
 
 
 def parse_beacon(data: bytes, source: Tuple[str, int] = ("0.0.0.0", 0)) -> Beacon:
+    """Decode a beacon."""
     if len(data) < BEACON_SIZE:
         raise ProtocolError(f"beacon needs {BEACON_SIZE} bytes, got {len(data)}")
     c, w1, serial, dhcp, ip, mask, gw, name, opts, fw, a4 = _BEACON.unpack_from(data)

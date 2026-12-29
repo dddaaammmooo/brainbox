@@ -42,6 +42,7 @@ def build_rego(serial: int, keepalive_port: int, control_port: int, data_port: i
 
 @dataclass(frozen=True)
 class Rego:
+    """Request to register a host."""
     serial: int
     keepalive_port: int
     control_port: int
@@ -49,6 +50,7 @@ class Rego:
 
 
 def parse_rego(data: bytes) -> Rego:
+    """Decode a registration request."""
     if len(data) < 8:
         raise ProtocolError(f"rego packet too short ({len(data)} bytes)")
     serial, = struct.unpack_from("<H", data, 0)
@@ -61,6 +63,7 @@ def build_rego_reply(control_port: int, extra: bytes = b"") -> bytes:
 
 
 def parse_rego_reply(data: bytes) -> int:
+    """Return the control port from the answer to a registration."""
     if len(data) < 2:
         raise ProtocolError("rego reply too short")
     return struct.unpack_from(">H", data, 0)[0]
@@ -70,6 +73,7 @@ def parse_rego_reply(data: bytes) -> int:
 
 @dataclass
 class ControlPacket:
+    """One command or answer."""
     serial: int
     opcode: int
     payload: bytes
@@ -77,14 +81,17 @@ class ControlPacket:
 
     @property
     def name(self) -> str:
+        """Two-letter name of the command."""
         return code2_str(self.opcode)
 
 
 def build(serial: int, opcode: int, payload: bytes = b"") -> bytes:
+    """Build a control packet."""
     return HEADER.pack(serial & 0xFFFF, opcode & 0xFFFF) + payload
 
 
 def parse_control(data: bytes) -> ControlPacket:
+    """Decode a control packet."""
     if len(data) < HEADER.size:
         raise ProtocolError(f"control packet too short ({len(data)} bytes)")
     if len(data) > CONTROL_PACKET_MAX:
@@ -206,18 +213,22 @@ class GlobalStatus:
 
     @property
     def flags(self) -> StatusFlags:
+        """Status flags that are set."""
         return StatusFlags(self.status_flags)
 
     @property
     def streaming(self) -> bool:
+        """Whether the device sends samples."""
         return bool(self.status_flags & StatusFlags.STREAMING)
 
     @property
     def ambulatory_recording(self) -> bool:
+        """Whether the device records to its memory card."""
         return bool(self.status_flags & StatusFlags.AMBULATORY_RECORDING)
 
     @property
     def study_exists(self) -> bool:
+        """Whether there is a study on the memory card."""
         return bool(self.status_flags & StatusFlags.STUDY_EXISTS)
 
     @property
@@ -236,12 +247,14 @@ _GS = struct.Struct("<HHHfHf")
 
 
 def build_global_status(serial: int, st: GlobalStatus) -> bytes:
+    """Build the status answer, for the simulator."""
     return build(serial, Opcode.GLOBAL_STATUS, _GS.pack(
         st.config_flags, st.status_flags, st.battery_raw, st.battery_scale,
         st.temperature_raw, st.temperature_scale))
 
 
 def parse_global_status(pkt: ControlPacket) -> GlobalStatus:
+    """Decode the status answer."""
     if len(pkt.payload) < _GS.size:
         raise ProtocolError(f"GS reply too short ({len(pkt.raw)} bytes)")
     return GlobalStatus(*_GS.unpack_from(pkt.payload))
@@ -254,14 +267,17 @@ class DiskInfo:
 
     @property
     def flash_inserted(self) -> bool:
+        """Whether a memory card is inserted."""
         return bool(self.flags & 1)
 
 
 def build_disk_info(serial: int, flags: int) -> bytes:
+    """Build the memory card answer, for the simulator."""
     return build(serial, Opcode.DISK_INFO, struct.pack("<I", flags))
 
 
 def parse_disk_info(pkt: ControlPacket) -> DiskInfo:
+    """Decode the memory card answer."""
     if len(pkt.payload) < 2:
         raise ProtocolError("DI reply too short")
     return DiskInfo(struct.unpack_from("<I", pkt.payload.ljust(4, b"\0"))[0])
@@ -281,11 +297,13 @@ class MontageChunk:
 
 def build_montage_chunk(serial: int, opcode: int, offset: int, words: Sequence[int] = (),
                         count: Optional[int] = None) -> bytes:
+    """Build a packet with a part of the montage."""
     n = len(words) if count is None else count
     return build(serial, opcode, struct.pack("<HH", offset, n) + struct.pack(f"<{len(words)}H", *words))
 
 
 def parse_montage_chunk(pkt: ControlPacket) -> MontageChunk:
+    """Decode a packet with a part of the montage."""
     if len(pkt.payload) < 4:
         raise ProtocolError("montage chunk too short")
     offset, count = struct.unpack_from("<HH", pkt.payload)
@@ -317,6 +335,7 @@ class TimeSyncReply:
 
 
 def parse_time_sync(pkt: ControlPacket) -> TimeSyncReply:
+    """Decode the answer to the time command."""
     if len(pkt.payload) < 10:
         raise ProtocolError("TI reply too short")
     return TimeSyncReply(*struct.unpack_from("<IHI", pkt.payload))
@@ -328,6 +347,7 @@ def parse_u32_reply(pkt: ControlPacket) -> int:
 
 
 def build_u32_reply(serial: int, opcode: int, value: int) -> bytes:
+    """Build an answer that carries one number."""
     return build(serial, opcode, struct.pack("<I", value & 0xFFFFFFFF))
 
 
@@ -340,14 +360,17 @@ class DeviceEvent:
 
     @property
     def is_button(self) -> bool:
+        """Whether the event button was pressed."""
         return self.text == "Button Event"
 
 
 def build_event(serial: int, text: str, header: bytes = b"\0" * 8) -> bytes:
+    """Build an event packet, for the simulator."""
     return build(serial, Opcode.EVENT, header[:8].ljust(8, b"\0") + text.encode("utf-16-le") + b"\0\0")
 
 
 def parse_event(pkt: ControlPacket) -> DeviceEvent:
+    """Decode an event packet."""
     hdr = pkt.payload[:8]
     text, _ = read_utf16z(pkt.payload, 8)
     return DeviceEvent(hdr, text)
@@ -370,6 +393,7 @@ def parse_montage_function_reply(pkt: ControlPacket) -> List[Tuple[int, "Record"
 # --- data socket ------------------------------------------------------------
 
 def build_data_packet(words: Sequence[int], seq: int) -> bytes:
+    """Build a packet of samples, for the simulator."""
     if len(words) != DATA_WORDS:
         raise ValueError("a data packet carries exactly 256 words")
     return struct.pack(f"<{DATA_WORDS}H", *[w & 0xFFFF for w in words]) + struct.pack("<H", seq & 0xFFFF)
@@ -407,6 +431,7 @@ class Record:
     body: bytes = b""
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         return struct.pack("<HH", self.type, 4 + len(self.body)) + self.body
 
 
@@ -424,9 +449,11 @@ class ChannelInfo:
 
     @property
     def gain(self) -> float:
+        """Gain as a factor."""
         return self.gain_q15 * 2.0 ** -15
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         tail = utf16z(self.label)
         return struct.pack("<8H", RecordType.CHANNEL, 0x10 + len(tail), self.input, self.kind,
                            self.gain_q15, self.delay_ms, self.cal_id, self.group_id) + tail
@@ -448,6 +475,7 @@ class GroupDef:
 
     @property
     def full_scale(self) -> float:
+        """Full scale of the inputs in this group."""
         from .constants import GROUP_FULL_SCALE, GROUP_FULL_SCALE_DEFAULT
         return GROUP_FULL_SCALE.get(self.kind, GROUP_FULL_SCALE_DEFAULT)
 
@@ -457,6 +485,7 @@ class GroupDef:
         return self.full_scale / self.divisor if self.divisor else self.full_scale
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         tail = utf16z(self.label)
         return struct.pack("<9H", RecordType.GROUP, 0x12 + len(tail), self.id, self.kind, self.divisor,
                            self.rate, self.p12, self.p14, self.p16) + tail
@@ -464,6 +493,7 @@ class GroupDef:
 
 @dataclass
 class CalPoint:
+    """One point of a calibration."""
     raw: int
     value: Optional[float] = None
     label: Optional[str] = None
@@ -486,9 +516,11 @@ class CalibrationRecord:
 
     @property
     def labelled(self) -> bool:
+        """Whether the points carry texts instead of values."""
         return self.kind in (0, -2)
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         body = struct.pack("<hff", self.kind, self.lo, self.hi) + utf16z(self.label)
         for pt in self.points[:8]:
             body += struct.pack("<h", pt.raw)
@@ -505,6 +537,7 @@ class DeviceInfo:
     type: int = RecordType.DEVICE_INFO
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         tail = utf16z(self.name)
         return struct.pack("<4H", RecordType.DEVICE_INFO, 8 + len(tail), self.p4, self.p6) + tail
 
@@ -518,6 +551,7 @@ class MontageInfo:
     type: int = RecordType.MONTAGE_INFO
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         tail = utf16z(self.name) + utf16z(self.description)
         return struct.pack("<3H", RecordType.MONTAGE_INFO, 6 + len(tail), self.p4) + tail
 
@@ -532,14 +566,17 @@ class EncodingFormat:
     type: int = RecordType.ENCODING_FORMAT
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         return struct.pack("<5H", RecordType.ENCODING_FORMAT, 10, self.p4, self.bits, self.p8)
 
 
 @dataclass
 class EndRecord:
+    """Marks the end of the montage."""
     type: int = RecordType.END
 
     def encode(self) -> bytes:
+        """Return the record as bytes."""
         return struct.pack("<HH", RecordType.END, 4)
 
 
@@ -597,10 +634,12 @@ def decode_record(buf: bytes, pos: int = 0) -> Tuple[AnyRecord, int]:
 
 
 def words_to_bytes(words: Sequence[int]) -> bytes:
+    """Pack 16-bit words."""
     return struct.pack(f"<{len(words)}H", *words)
 
 
 def bytes_to_words(data: bytes) -> Tuple[int, ...]:
+    """Unpack 16-bit words."""
     if len(data) % 2:
         data += b"\0"
     return struct.unpack(f"<{len(data) // 2}H", data)

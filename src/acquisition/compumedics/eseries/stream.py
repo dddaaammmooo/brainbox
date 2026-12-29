@@ -43,15 +43,18 @@ class ClockEstimator:
     0.998..1.002. Used only to size zero-fills."""
 
     def __init__(self):
+        """Start with the nominal clock rate."""
         self.ratio = 1.0
         self.reset()
         self.window = CLOCK_WINDOW_START
 
     def reset(self) -> None:
+        """Begin a new measuring window."""
         self.count = 0
         self.t0 = 0
 
     def update(self, now_ms: int) -> None:
+        """Take the arrival time of one packet into account."""
         if self.count == 0:
             self.t0 = now_ms
         self.count += 1
@@ -74,6 +77,7 @@ class GapFiller:
     should re-send START then)."""
 
     def __init__(self, on_watchdog: Optional[Callable[[], None]] = None):
+        """Set up; ``on_watchdog`` is called when the stream has stalled."""
         self.on_watchdog = on_watchdog
         self.prev: Optional[SamplePacket] = None
         self.last_ms = 0
@@ -84,6 +88,7 @@ class GapFiller:
         self.stats = {"received": 0, "interpolated": 0, "zero_filled": 0, "dropped": 0}
 
     def push(self, pkt: SamplePacket, now_ms: int) -> List[StreamItem]:
+        """Accept one packet and return it, preceded by a gap if packets were lost."""
         self.stats["received"] += 1
         if self.skip > 0:
             self.skip -= 1
@@ -133,6 +138,7 @@ class Butterworth2:
     cycles/sample."""
 
     def __init__(self, cutoff_hz: float, fs: float = MASTER_RATE):
+        """Design a second-order low-pass filter for a cutoff in Hz."""
         k = math.tan(math.pi * cutoff_hz / fs)
         norm = 1.0 / (1.0 + math.sqrt(2.0) * k + k * k)
         self.b0 = k * k * norm
@@ -143,6 +149,7 @@ class Butterworth2:
         self.z1 = self.z2 = 0.0
 
     def __call__(self, x: float) -> float:
+        """Filter one sample."""
         y = self.b0 * x + self.z1
         self.z1 = self.b1 * x - self.a1 * y + self.z2
         self.z2 = self.b2 * x - self.a2 * y
@@ -158,11 +165,15 @@ class ChannelConfig:
 
     @property
     def range_index(self) -> Optional[int]:
+        """Index of the selected input range, or ``None`` for the default."""
         return None if self.span is None else range_index(self.span)
 
 
 class _ChannelState:
+    """What the pipeline remembers about one channel."""
+
     def __init__(self, ch: int, cfg: ChannelConfig):
+        """Look up the scale and set up the filters of the channel."""
         rng = cfg.range_index
         if rng is None and ch < 44:
             rng = CHANNELS[ch].default_range_index
@@ -175,6 +186,7 @@ class _ChannelState:
                        if cfg.rate != MASTER_RATE and not 44 <= ch <= 46 else None)
 
     def due(self) -> bool:
+        """Count one tick and tell whether the channel has a sample on it."""
         if self.counter == 0:
             self.counter = self.decim - 1
             return True
@@ -186,6 +198,7 @@ class ChannelPipeline:
     """Convert packets/gaps into per-channel samples in physical units."""
 
     def __init__(self, config: Dict[int, ChannelConfig]):
+        """Check the configuration and prepare each channel."""
         for ch, cfg in config.items():
             if not 0 <= ch < NUM_CHANNELS:
                 raise ValueError(f"channel {ch} out of range")
@@ -194,6 +207,7 @@ class ChannelPipeline:
         self.channels = [_ChannelState(ch, cfg) for ch, cfg in sorted(config.items()) if cfg.rate]
 
     def feed(self, item: StreamItem) -> Dict[int, List[float]]:
+        """Return the samples that fall due with one packet, or zeros for a gap."""
         out: Dict[int, List[float]] = {}
         if isinstance(item, Gap):
             for _ in range(item.count):
@@ -222,6 +236,7 @@ class StreamReceiver:
 
     def __init__(self, addr: Tuple[str, int], interface: str = "0.0.0.0",
                  on_watchdog: Optional[Callable[[], None]] = None):
+        """Join the data group of a device."""
         self.addr = addr
         self._sock = open_receiver(addr, interface)
         self.filler = GapFiller(on_watchdog)
@@ -251,4 +266,5 @@ class StreamReceiver:
             yield from self.filler.push(pkt, int(time.monotonic() * 1000) & 0xFFFFFFFF)
 
     def close(self) -> None:
+        """Close the socket."""
         self._sock.close()

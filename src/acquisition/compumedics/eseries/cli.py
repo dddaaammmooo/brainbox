@@ -8,6 +8,7 @@ from .constants import ANNOUNCE_GROUP, CHANNELS, CHANNELS_BY_NAME, COMMAND_GROUP
 
 
 def register(subparsers) -> None:
+    """Add the ``eseries`` commands to the command line parser."""
     p = subparsers.add_parser("eseries", help="E-Series EEG/PSG (Ethernet multicast)")
     p.add_argument("--interface", default="0.0.0.0", help="local IPv4 address to use for multicast")
     p.add_argument("--announce", default=f"{ANNOUNCE_GROUP}:{PORT}", help="announcement group:port")
@@ -20,6 +21,7 @@ def register(subparsers) -> None:
     s.set_defaults(func=_scan)
 
     def target(sp):
+        """Add the arguments that select one device."""
         sp.add_argument("device_id", type=int, help="device number (as in 'E-Series (n)')")
         sp.add_argument("--no-wait", action="store_true",
                         help="do not wait for the announcement before sending START")
@@ -54,17 +56,20 @@ def register(subparsers) -> None:
 
 
 def _addr(text):
+    """Parse ``host:port``."""
     host, _, port = text.rpartition(":")
     return (host, int(port))
 
 
 def _endpoints(a):
+    """Return the multicast addresses chosen on the command line."""
     from .transport import Endpoints
     return Endpoints(_addr(a.announce), _addr(a.command), _addr(a.data) if a.data else None,
                      a.interface)
 
 
 def _parse_channels(text):
+    """Parse a list such as ``1:256,SpO2`` into a configuration for each channel."""
     from .stream import ChannelConfig
     cfg = {}
     for item in text.split(","):
@@ -77,6 +82,7 @@ def _parse_channels(text):
 
 
 def _device(a):
+    """Connect to the device chosen on the command line."""
     from .device import ESeriesDevice
     dev = ESeriesDevice(a.device_id, _endpoints(a))
     dev.connect(a.timeout, wait_announcement=not a.no_wait)
@@ -84,6 +90,7 @@ def _device(a):
 
 
 def _scan(a):
+    """List the devices that announce themselves."""
     from .discovery import scan
     found = scan(a.timeout, _endpoints(a))
     if not found:
@@ -95,6 +102,7 @@ def _scan(a):
 
 
 def _stream(a):
+    """Write samples as CSV."""
     cfg = _parse_channels(a.channels)
     ids = sorted(cfg)
     out = open(a.output, "w", newline="") if a.output else sys.stdout
@@ -114,6 +122,7 @@ def _stream(a):
 
 
 def _impedance(a):
+    """Print the impedance of each electrode."""
     with _device(a) as dev:
         z = dev.measure_impedance(a.threshold, leave_on=a.threshold is not None)
         if a.threshold is not None:
@@ -123,17 +132,20 @@ def _impedance(a):
 
 
 def _cal(a):
+    """Switch the calibration signal."""
     with _device(a) as dev:
         dev.calibration_signal(a.state == "on")
         dev.cal_on = False          # leave it as requested on exit
 
 
 def _photic(a):
+    """Set the flash rate of the photic stimulator."""
     with _device(a) as dev:
         dev.photic(a.hz)
 
 
 def _simulate(a):
+    """Run a simulated device until interrupted."""
     from .simulator import ESeriesSimulator
     with ESeriesSimulator(a.id, _endpoints(a)) as sim:
         print(f"Simulated E-Series ({a.id}) announcing on {sim.endpoints.announce}, data to "

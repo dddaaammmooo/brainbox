@@ -40,6 +40,7 @@ from psg import (
 
 
 def test_builtin_drivers_registered() -> None:
+    """The built-in drivers are in the registry."""
     keys = {d.key for d in list_drivers()}
     assert {"compumedics/grael", "compumedics/siesta", "compumedics/eseries", "simulator/psg"} <= keys
     with pytest.raises(DeviceNotFoundError):
@@ -50,7 +51,10 @@ def test_third_party_vendor_substitution() -> None:
     """Verify any third-party vendor/model can be plugged into DeviceRegistry."""
 
     class MockOpenBCICyton(BaseAcquisitionDevice):
+        """A driver as another vendor might write it."""
+
         def __init__(self, port: str = "COM3") -> None:
+            """Remember the port and describe the channels."""
             super().__init__()
             self.port = port
             self._seq = 0
@@ -69,18 +73,23 @@ def test_third_party_vendor_substitution() -> None:
 
         @property
         def capabilities(self) -> DeviceCapabilities:
+            """What the device can do."""
             return self._caps
 
         def connect(self) -> None:
+            """Do nothing, because there is no hardware."""
             pass
 
         def disconnect(self) -> None:
+            """Stop acquisition."""
             self.stop_acquisition()
 
         def _apply_hardware_config(self, channels: list[ChannelConfig]) -> None:
+            """Accept any configuration."""
             pass
 
         def _read_raw_block(self, timeout_s: float) -> SampleBlock:
+            """Return a block of generated samples."""
             t = (self._seq * 25 + np.arange(25)) / 250.0
             self._seq += 1
             return SampleBlock(
@@ -115,6 +124,7 @@ def test_third_party_vendor_substitution() -> None:
 
 
 def _free_port(sock_type: int) -> int:
+    """Return a port that is not in use."""
     import socket
 
     with socket.socket(socket.AF_INET, sock_type) as s:
@@ -157,6 +167,7 @@ def test_grael_adapter_against_live_loopback_simulator() -> None:
 
 
 def test_simulator_psg_end_to_end_and_storage(tmp_path: Path) -> None:
+    """A simulated study can be recorded, analysed, and stored."""
     dev = create_device("simulator/psg", realtime=False, seed=11)
     buffers: dict[int, list[np.ndarray]] = {}
     with dev:
@@ -199,6 +210,7 @@ def test_simulator_psg_end_to_end_and_storage(tmp_path: Path) -> None:
 
 
 def test_calibrations_and_dsp_primitives() -> None:
+    """Calibrations and basic signal functions give known results."""
     x = np.array([0.0, 1.0, 2.0])
     assert np.allclose(LinearScaleCalibration(2.0).apply(x), [0.0, 2.0, 4.0])
     assert np.allclose(PolynomialCalibration((1.0, 2.0, 3.0)).apply(x), [1.0, 6.0, 17.0])
@@ -223,6 +235,7 @@ def test_calibrations_and_dsp_primitives() -> None:
 
 
 def test_example_cli_runs(tmp_path: Path) -> None:
+    """The example program runs."""
     script = Path(__file__).resolve().parents[1] / "examples" / "psg_capture_analyze.py"
     res_list = subprocess.run([sys.executable, str(script), "--list-drivers"], capture_output=True, text=True, check=True)
     assert "compumedics/grael" in res_list.stdout

@@ -33,6 +33,7 @@ def step(levels: Sequence[int]) -> Converter:
     bounds = [(levels[order[k]] + levels[order[k + 1]]) // 2 for k in range(len(order) - 1)]
 
     def conv(raw: int) -> float:
+        """Return the output of the step that ``raw`` falls into."""
         k = 0
         while k < len(bounds) and raw >= bounds[k]:
             k += 1
@@ -86,10 +87,12 @@ class Channel:
 
     @property
     def input(self) -> int:
+        """Number of the input."""
         return self.info.input
 
     @property
     def label(self) -> str:
+        """Name of the channel."""
         return self.info.label
 
     @property
@@ -107,14 +110,17 @@ class Channel:
 
 @dataclass
 class Montage:
+    """The channels of a device with their rates, groups, and calibrations."""
     records: List[P.AnyRecord] = field(default_factory=list)
 
     # --- construction ---------------------------------------------------
     @classmethod
     def from_words(cls, words: Sequence[int]) -> "Montage":
+        """Decode a montage as it is stored in the device."""
         return cls(P.decode_records(words))
 
     def to_words(self) -> Tuple[int, ...]:
+        """Encode the montage as it is stored in the device."""
         words = P.encode_records(self.records)
         if len(words) > MONTAGE_MAX_WORDS:
             raise ValueError(f"montage is {len(words)} words; the device holds at most {MONTAGE_MAX_WORDS}")
@@ -122,22 +128,27 @@ class Montage:
 
     # --- views ----------------------------------------------------------
     def _of(self, cls):
+        """Return the records of one kind."""
         return [r for r in self.records if isinstance(r, cls)]
 
     @property
     def channel_infos(self) -> List[P.ChannelInfo]:
+        """Records of the channels."""
         return self._of(P.ChannelInfo)
 
     @property
     def groups(self) -> List[P.GroupDef]:
+        """Records of the groups."""
         return self._of(P.GroupDef)
 
     @property
     def calibrations(self) -> List[P.CalibrationRecord]:
+        """Records of the calibrations."""
         return self._of(P.CalibrationRecord)
 
     @property
     def device_info(self) -> Optional[P.DeviceInfo]:
+        """Record with the name of the device, or ``None``."""
         d = self._of(P.DeviceInfo)
         return d[0] if d else None
 
@@ -228,4 +239,5 @@ class Montage:
         return linear(-ch.scale if slot == SLOT_KIND6 else ch.scale)
 
     def converters(self) -> Dict[int, Converter]:
+        """Functions from raw to physical values for each input in use."""
         return {ch.input: self.converter(ch) for ch in self.channels if ch.rate > 0}

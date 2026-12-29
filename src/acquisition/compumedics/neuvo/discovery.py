@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 
 
 def _is_multicast(addr: str) -> bool:
+    """Tell whether an IPv4 address is a multicast address."""
     try:
         return 224 <= int(addr.split(".")[0]) <= 239
     except ValueError:
@@ -30,6 +31,7 @@ def _is_multicast(addr: str) -> bool:
 
 def open_listener(port: int = BEACON_PORT, group: Optional[str] = BEACON_GROUP,
                   interface: str = "0.0.0.0") -> socket.socket:
+    """Open a socket that receives beacons."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     if hasattr(socket, "SO_REUSEPORT"):
@@ -81,6 +83,7 @@ def scan(timeout: float = 5.0, port: int = BEACON_PORT, group: Optional[str] = B
 
 def send_record(record: bytes, group: str = BEACON_GROUP, port: int = CONFIG_PORT,
                 interface: str = "0.0.0.0", ttl: int = 1) -> None:
+    """Send a configuration record to the group."""
     if len(record) != BEACON_SIZE:
         raise ValueError(f"config record must be {BEACON_SIZE} bytes")
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
@@ -107,6 +110,7 @@ def set_network(beacon: Beacon, ip: Optional[str] = None, netmask: Optional[str]
 
 def set_options(beacon: Beacon, flags: int, pin: int = 0, group: str = BEACON_GROUP,
                 port: int = CONFIG_PORT, interface: str = "0.0.0.0") -> bytes:
+    """Change the option flags and the access code of an amplifier."""
     rec = build_options_request(beacon, flags, pin)
     send_record(rec, group, port, interface)
     return rec

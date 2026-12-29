@@ -8,6 +8,7 @@ from .constants import BEACON_PORT, CHANNELS, CHANNELS_BY_NAME, CONTROL_PORT, ST
 
 
 def register(subparsers) -> None:
+    """Add the ``grael`` commands to the command line parser."""
     p = subparsers.add_parser("grael", help="Grael PSG / EEG (Ethernet)")
     p.add_argument("--control-port", type=int, default=CONTROL_PORT)
     p.add_argument("--stream-port", type=int, default=STREAM_PORT)
@@ -20,6 +21,7 @@ def register(subparsers) -> None:
     s.set_defaults(func=_scan)
 
     def target(sp):
+        """Add the arguments that select one device."""
         sp.add_argument("address", help="device IP (from 'scan')")
         sp.add_argument("device_id", type=lambda x: int(x, 0), help="device id, e.g. 0x00123456")
 
@@ -57,11 +59,13 @@ def register(subparsers) -> None:
 
 
 def _device(a):
+    """Return the device chosen on the command line."""
     from .device import GraelDevice
     return GraelDevice(a.address, a.device_id, a.control_port, a.stream_port, a.broadcast)
 
 
 def _scan(a):
+    """List the devices whose beacons are heard."""
     from .discovery import scan
     found = scan(a.timeout, a.beacon_port)
     if not found:
@@ -72,6 +76,7 @@ def _scan(a):
 
 
 def _status(a):
+    """Print the status of a device."""
     with _device(a) as dev:
         st = dev.status()
     print(f"Name:        {st.name}\nHardware:    v{st.hardware_version[0]}.{st.hardware_version[1]:02d}\n"
@@ -84,6 +89,7 @@ def _status(a):
 
 
 def _ip(a):
+    """Show or change the network settings."""
     with _device(a) as dev:
         if a.dhcp:
             cfg = dev.use_dhcp()
@@ -95,12 +101,14 @@ def _ip(a):
 
 
 def _name(a):
+    """Rename a device."""
     with _device(a) as dev:
         dev.set_name(a.name)
     print(f"Renamed to '{a.name}'")
 
 
 def _stream(a):
+    """Write samples as CSV."""
     ids = range(len(CHANNELS)) if a.channels == "all" else [CHANNELS_BY_NAME[n].id for n in a.channels.split(",")]
     out = open(a.output, "w", newline="") if a.output else sys.stdout
     w = csv.writer(out)
@@ -113,6 +121,7 @@ def _stream(a):
 
 
 def _simulate(a):
+    """Run a simulated device until interrupted."""
     from .simulator import GraelSimulator
     sim = GraelSimulator(a.id, a.name, a.bind, a.control_port, a.stream_port, (a.beacon_to, a.beacon_port))
     with sim:

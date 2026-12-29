@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 
 
 def _s16(w: int) -> int:
+    """Convert a 16-bit word to a signed number."""
     return w - 0x10000 if w & 0x8000 else w
 
 
@@ -44,6 +45,7 @@ class Frame:
     converters: Dict[int, object] = field(default_factory=dict, repr=False)
 
     def values(self, input_no: int) -> List[float]:
+        """Return the samples of one input in physical units."""
         conv = self.converters.get(input_no)
         data = self.raw.get(input_no, [])
         return [conv(v) for v in data] if conv else [float(v) for v in data]
@@ -61,7 +63,10 @@ def encode_frames(montage: Montage, frames: Sequence[Tuple[int, Dict[int, Sequen
 
 
 class FrameDecoder:
+    """Finds the frames in the data packets and unpacks their samples."""
+
     def __init__(self, montage: Montage):
+        """Work out the layout of a frame from the montage."""
         self.montage = montage
         self.order = montage.sample_order()
         self.n = len(self.order)
@@ -78,12 +83,14 @@ class FrameDecoder:
 
     # --- frame assembly -------------------------------------------------
     def _reset_frame(self) -> None:
+        """Begin a new frame."""
         self._hdr: List[int] = []
         self._pos = 0
         self._filled = 0
         self._raw: Dict[int, List[int]] = {inp: [] for inp, _ in self.order}
 
     def _total_resync(self, why: str) -> None:
+        """Give up the current position and search for the next frame."""
         log.debug("total resync: %s", why)
         self.resyncs += 1
         self.in_sync = False
@@ -118,6 +125,7 @@ class FrameDecoder:
         return True
 
     def _try_sync(self, out: List[Frame]) -> None:
+        """Search the buffer for the start of a frame."""
         b, L = self._buf, self.frame_words
         for i in range(0, len(b) - L - 1):
             if b[i] == FRAME_SYNC and b[i + L] == FRAME_SYNC and (b[i + 1] + 1) & 0xFFFF == b[i + L + 1]:
@@ -132,10 +140,12 @@ class FrameDecoder:
 
     # --- packet entry point ---------------------------------------------
     def feed(self, data: bytes) -> List[Frame]:
+        """Accept a data packet and return the complete frames."""
         words, seq = P.parse_data_packet(data)
         return self.feed_words(words, seq)
 
     def feed_words(self, words: Sequence[int], seq: int) -> List[Frame]:
+        """Accept the words of a data packet and return the complete frames."""
         out: List[Frame] = []
         if self.n == 0:
             return out

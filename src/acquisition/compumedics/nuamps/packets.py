@@ -27,6 +27,7 @@ class ProtocolError(ValueError):
 # --- framing ----------------------------------------------------------------------
 
 def build_packet(ptype: int, payload: bytes = b"") -> bytes:
+    """Build a packet of the given type."""
     if len(payload) > 0xFF:
         raise ValueError("payload is at most 255 bytes")
     return bytes((SOF, ptype & 0xFF, len(payload))) + bytes(payload) + bytes((EOF,))
@@ -39,6 +40,7 @@ def payload_length(ptype: int, length_byte: int) -> int:
 
 @dataclass
 class Packet:
+    """One packet as received."""
     type: int
     payload: bytes
     raw: bytes = field(repr=False, default=b"")
@@ -65,6 +67,7 @@ class PacketParser:
         self.skipped = 0     # bytes discarded while hunting for 0xAA
 
     def feed(self, data: bytes) -> List[Packet]:
+        """Accept received bytes and return the complete packets, skipping damaged data."""
         self._buf += data
         out: List[Packet] = []
         buf = self._buf
@@ -88,10 +91,12 @@ class PacketParser:
         return out
 
     def reset(self) -> None:
+        """Forget incomplete data."""
         self._buf.clear()
 
     @property
     def pending(self) -> int:
+        """Number of bytes that wait for the rest of their packet."""
         return len(self._buf)
 
 
@@ -168,6 +173,7 @@ def decode_raw24(b0: int, b1: int, b2: int) -> int:
 
 
 def encode_raw24(value: int) -> bytes:
+    """Encode a signed 24-bit number."""
     if not -(1 << 23) <= value < (1 << 23):
         raise ValueError("value out of 24-bit range")
     return (value & 0xFFFFFF).to_bytes(3, "big")
@@ -202,6 +208,7 @@ class SamplePacket:
 
 
 def decode_sample_packet(payload: bytes) -> SamplePacket:
+    """Decode the payload of a sample packet."""
     if len(payload) != SAMPLE_PAYLOAD_LEN:
         raise ProtocolError(f"sample payload is {len(payload)} bytes, expected {SAMPLE_PAYLOAD_LEN}")
     raw = tuple(decode_raw24(payload[i], payload[i + 1], payload[i + 2]) for i in range(0, 3 * NUM_CHANNELS, 3))
@@ -209,6 +216,7 @@ def decode_sample_packet(payload: bytes) -> SamplePacket:
 
 
 def encode_sample_packet(raw: Sequence[int], status: int = 0xFF, counter: int = 0) -> bytes:
+    """Build a sample packet, for the simulator."""
     if len(raw) != NUM_CHANNELS:
         raise ValueError(f"need {NUM_CHANNELS} channels")
     body = b"".join(encode_raw24(v) for v in raw) + bytes((status & 0xFF, counter & 0xFF))
@@ -219,6 +227,7 @@ def encode_sample_packet(raw: Sequence[int], status: int = 0xFF, counter: int = 
 
 @dataclass
 class TriggerPacket:
+    """Changes on the trigger port."""
     data: bytes        # trigger-port bytes (see TriggerDecoder)
     counter: int       # sample counter the bytes belong to
 
@@ -231,6 +240,7 @@ def decode_trigger_packet(payload: bytes) -> TriggerPacket:
 
 
 def encode_trigger_packet(data: bytes, counter: int) -> bytes:
+    """Build a trigger packet, for the simulator."""
     return build_packet(Rx.TRIGGER, bytes(data) + bytes((counter & 0xFF,)))
 
 
@@ -259,9 +269,11 @@ class TriggerDecoder:
     _HIGH = {0x00: 0x00, 0x20: 0x40, 0x01: 0x80, 0x21: 0xC0}
 
     def __init__(self) -> None:
+        """Start without a previous byte."""
         self.reset()
 
     def reset(self) -> None:
+        """Forget the previous bytes."""
         self._prev: Optional[Tuple[int, int]] = None   # (byte, sample index)
         self._last = (0, 0)       # (code, index) at this+0x370
         self._before = (0, 0)     # (code, index) at this+0x380
@@ -269,6 +281,7 @@ class TriggerDecoder:
         self.restored = 0
 
     def feed(self, byte: int, index: int) -> List[Tuple[int, int]]:
+        """Accept one byte of the trigger port and return complete codes with their sample."""
         out: List[Tuple[int, int]] = []
         if self._prev is not None:
             pb, pidx = self._prev
@@ -308,12 +321,14 @@ class InfoReply:
 
 
 def decode_info_reply(payload: bytes) -> InfoReply:
+    """Decode the payload of an info reply."""
     if len(payload) < 2:
         raise ProtocolError("info reply shorter than 2 bytes")
     return InfoReply(payload[0], payload[1], bytes(payload[2:]))
 
 
 def encode_info_reply(b0: int, b1: int, data: bytes = b"") -> bytes:
+    """Build an info reply, for the simulator."""
     return build_packet(Rx.INFO, bytes((b0 & 0xFF, b1 & 0xFF)) + bytes(data))
 
 
@@ -330,6 +345,7 @@ def _read_bits(block: bytes, pos: int, n: int) -> int:
 
 
 def _write_bits(block: bytearray, pos: int, n: int, value: int) -> None:
+    """Write a number into a bit field."""
     value &= (1 << n) - 1
     for i in range(n):
         bit = pos + i
@@ -353,6 +369,7 @@ class Calibration:
 
     @property
     def gains(self) -> Tuple[float, ...]:
+        """Gain of each channel relative to the first."""
         span0 = self.references[0] - self.offsets[0]
         out = []
         for off, ref in zip(self.offsets, self.references):
@@ -361,6 +378,7 @@ class Calibration:
 
     @classmethod
     def identity(cls) -> "Calibration":
+        """Return a calibration that changes nothing."""
         return cls((0,) * NUM_CHANNELS, (4,) * NUM_CHANNELS)
 
 
@@ -382,6 +400,7 @@ def calibrate_sample(pkt: SamplePacket, cal: Calibration, gains: Optional[Sequen
 
 
 def parse_calibration(block: bytes) -> Calibration:
+    """Read the calibration from the info block."""
     if len(block) < INFO_BLOCK_SIZE:
         raise ProtocolError("info block too short")
     pos = INFO_OFF_CALIBRATION * 8
@@ -413,18 +432,22 @@ class DeviceInfo:
 
     @property
     def firmware(self) -> Tuple[int, int]:
+        """Major and minor firmware version."""
         return self.firmware_byte >> 4, self.firmware_byte & 0xF
 
     @property
     def model(self) -> int:
+        """Model number."""
         return struct.unpack_from("<H", self.block, INFO_OFF_MODEL)[0]
 
     @property
     def model_name(self) -> str:
+        """Name of the model."""
         return "ScanLT" if self.model == Model.SCANLT else "NuAmps"
 
     @property
     def serial(self) -> int:
+        """Serial number."""
         return struct.unpack_from("<H", self.block, INFO_OFF_SERIAL)[0]
 
     @property
@@ -435,9 +458,11 @@ class DeviceInfo:
 
     @property
     def calibration(self) -> Calibration:
+        """Calibration stored in the device."""
         return parse_calibration(self.block)
 
     def describe(self) -> str:
+        """Return a line that describes the device."""
         m, y = self.production
         fw = self.firmware
         return (f"{self.model_name}({self.model:4d}), SN: {self.serial}, Production: {m}-{y}, "

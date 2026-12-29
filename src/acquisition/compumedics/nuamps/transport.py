@@ -41,23 +41,28 @@ class UsbTransport(abc.ABC):
         raise NotImplementedError("this transport does not support control transfers")
 
     def close(self) -> None:
+        """Close the connection."""
         pass
 
     @property
     def read_size(self) -> int:
+        """Number of bytes to ask for, a multiple of the packet size."""
         mps = max(1, self.max_packet_size)
         return (READ_CHUNK // mps) * mps
 
     def __enter__(self):
+        """Open on entering a ``with`` block."""
         return self
 
     def __exit__(self, *exc):
+        """Close on leaving the ``with`` block."""
         self.close()
 
 
 # --- pyusb ----------------------------------------------------------------------------
 
 def _usb():
+    """Import pyusb, which is optional."""
     try:
         import usb.core
         import usb.util
@@ -68,6 +73,7 @@ def _usb():
 
 @dataclass
 class UsbDeviceInfo:
+    """A device found on the USB."""
     bus: int
     address: int
     vendor_id: int
@@ -76,12 +82,14 @@ class UsbDeviceInfo:
     product: Optional[str]
 
     def __str__(self) -> str:
+        """Return a line that describes the device."""
         extra = ", ".join(x for x in (self.product, self.serial_number and f"SN {self.serial_number}") if x)
         return f"bus {self.bus:03d} addr {self.address:03d}  {self.vendor_id:04x}:{self.product_id:04x}" + \
                (f"  {extra}" if extra else "")
 
 
 def _string(dev, idx) -> Optional[str]:
+    """Read a string descriptor, or return ``None``."""
     if not idx:
         return None
     try:
@@ -108,9 +116,11 @@ class PyUsbTransport(UsbTransport):
 
     def __init__(self, vendor_id: int = VENDOR_ID, product_id: int = PRODUCT_ID, index: int = 0,
                  bus: Optional[int] = None, address: Optional[int] = None, device=None):
+        """Find the device and claim its interface."""
         usb = _usb()
         if device is None:
             def match(d):
+                """Tell whether this is the device that was asked for."""
                 return (bus is None or d.bus == bus) and (address is None or d.address == address)
             devs = [d for d in (usb.core.find(find_all=True, idVendor=vendor_id, idProduct=product_id) or [])
                     if match(d)]
@@ -145,10 +155,12 @@ class PyUsbTransport(UsbTransport):
                   self.max_packet_size, self.ep_out.bEndpointAddress)
 
     def bulk_write(self, data: bytes, timeout_ms: int = 1000) -> int:
+        """Send bytes and return how many were sent."""
         log.debug("OUT %s", bytes(data).hex(" "))
         return self.ep_out.write(data, timeout_ms)
 
     def bulk_read(self, size: int, timeout_ms: int = 100) -> bytes:
+        """Return received bytes, or none after the timeout."""
         usb = _usb()
         try:
             return bytes(self.ep_in.read(size, timeout_ms))
@@ -161,9 +173,11 @@ class PyUsbTransport(UsbTransport):
 
     def control_transfer(self, bm_request_type, b_request, w_value=0, w_index=0, data_or_length=0,
                          timeout_ms=1000):
+        """Carry out a control transfer."""
         return self.dev.ctrl_transfer(bm_request_type, b_request, w_value, w_index, data_or_length, timeout_ms)
 
     def close(self) -> None:
+        """Release the interface."""
         usb = _usb()
         try:
             usb.util.release_interface(self.dev, INTERFACE_NUMBER)
@@ -183,6 +197,7 @@ class MemoryTransport(UsbTransport):
 
     def __init__(self, responder: Optional[Callable[[bytes], Optional[bytes]]] = None,
                  max_packet_size: int = 64):
+        """Set up; ``responder`` returns the answer to each write."""
         self.max_packet_size = max_packet_size
         self.responder = responder
         self.written: List[bytes] = []
@@ -190,10 +205,12 @@ class MemoryTransport(UsbTransport):
         self.closed = False
 
     def queue(self, data: bytes) -> None:
+        """Add bytes to be read."""
         if data:
             self._in.append(bytes(data))
 
     def bulk_write(self, data: bytes, timeout_ms: int = 1000) -> int:
+        """Remember the bytes and queue the answer."""
         self.written.append(bytes(data))
         if self.responder:
             reply = self.responder(bytes(data))
@@ -202,6 +219,7 @@ class MemoryTransport(UsbTransport):
         return len(data)
 
     def bulk_read(self, size: int, timeout_ms: int = 100) -> bytes:
+        """Return queued bytes."""
         if not self._in:
             return b""
         item = self._in.popleft()
@@ -211,4 +229,5 @@ class MemoryTransport(UsbTransport):
         return item
 
     def close(self) -> None:
+        """Remember that the connection was closed."""
         self.closed = True

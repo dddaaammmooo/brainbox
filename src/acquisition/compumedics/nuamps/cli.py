@@ -11,6 +11,7 @@ def _guard(func):
     """Turn a missing pyusb or absent amplifier into a one-line error."""
     @functools.wraps(func)
     def run(a):
+        """Run the command and turn expected errors into a message."""
         try:
             return func(a)
         except (ImportError, LookupError) as e:
@@ -20,6 +21,7 @@ def _guard(func):
 
 
 def register(subparsers) -> None:
+    """Add the ``nuamps`` commands to the command line parser."""
     p = subparsers.add_parser("nuamps", help="NuAmps / ScanLT (USB)")
     p.add_argument("--index", type=int, default=0, help="which amplifier if several are attached")
     p.add_argument("--simulate", action="store_true", help="use the built-in software amplifier")
@@ -49,6 +51,7 @@ def register(subparsers) -> None:
 
 
 def _transport(a):
+    """Return the USB or simulated connection chosen on the command line."""
     if a.simulate:
         from .simulator import NuAmpsSimulator
         return NuAmpsSimulator()
@@ -57,6 +60,7 @@ def _transport(a):
 
 
 def _device(a):
+    """Open the device chosen on the command line."""
     from .device import NuAmpsDevice
     sleep = (lambda s: None) if a.simulate else None
     dev = NuAmpsDevice(_transport(a), **({"sleep": sleep} if sleep else {}))
@@ -65,6 +69,7 @@ def _device(a):
 
 
 def _list(a):
+    """List the connected amplifiers."""
     if a.simulate:
         print("simulated NuAmps")
         return 0
@@ -78,6 +83,7 @@ def _list(a):
 
 
 def _info(a):
+    """Print what the amplifier says about itself."""
     with _device(a) as dev:
         info = dev.info
         print(info.describe())
@@ -88,6 +94,7 @@ def _info(a):
 
 
 def _stream(a):
+    """Write samples as CSV."""
     chans = list(range(NUM_CHANNELS)) if a.channels == "all" else [int(c) - 1 for c in a.channels.split(",")]
     out = open(a.output, "w", newline="") if a.output else sys.stdout
     w = csv.writer(out)
@@ -103,6 +110,7 @@ def _stream(a):
 
 
 def _impedance(a):
+    """Print the impedance of each electrode."""
     with _device(a) as dev:
         ohms = dev.impedance(a.seconds)
     for ch, r in enumerate(ohms):
@@ -110,5 +118,6 @@ def _impedance(a):
 
 
 def _lcd(a):
+    """Show a text on the display of the amplifier."""
     with _device(a) as dev:
         dev.set_lcd_text(a.text)

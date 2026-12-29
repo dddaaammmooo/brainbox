@@ -12,6 +12,7 @@ from .constants import REGISTER_PORT
 
 
 def register(subparsers) -> None:
+    """Add the ``siesta`` commands to the command line parser."""
     p = subparsers.add_parser("siesta", help="Siesta / SynAmps Wireless (802.11 UDP)")
     p.add_argument("--register-port", type=int, default=REGISTER_PORT, help="device rego port (default 5709)")
     p.add_argument("--bind", default="", help="local address for the host sockets")
@@ -19,6 +20,7 @@ def register(subparsers) -> None:
     sub = p.add_subparsers(dest="action", required=True)
 
     def target(sp):
+        """Add the arguments that select one device."""
         sp.add_argument("host", help="device IP address or host name")
         sp.add_argument("serial", type=int, help="device serial number ")
 
@@ -60,6 +62,7 @@ def register(subparsers) -> None:
     s.set_defaults(func=_config)
 
     def ir(sp):
+        """Add the arguments of the infrared link."""
         sp.add_argument("--port", required=True, help="serial port of the IR dongle, e.g. /dev/ttyUSB0 or COM1")
         sp.add_argument("--baud-index", type=int, default=3, choices=(0, 1, 3),
                         help="0=9600 1=19200 3=115200 (default)")
@@ -105,12 +108,14 @@ def register(subparsers) -> None:
 
 
 def _device(a, read_montage=True):
+    """Connect to the device chosen on the command line."""
     from .device import SiestaDevice
     dev = SiestaDevice(a.host, a.serial, a.register_port, a.bind, a.timeout)
     return dev.connect(read_montage=read_montage)
 
 
 def _hosts(spec):
+    """Yield the addresses in a list of hosts and networks."""
     for part in spec.split(","):
         if "/" in part:
             yield from (str(h) for h in ipaddress.ip_network(part, strict=False).hosts())
@@ -119,6 +124,7 @@ def _hosts(spec):
 
 
 def _scan(a):
+    """Ask a range of addresses for a device."""
     from . import packets as P
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.bind((a.bind, 0))
@@ -149,6 +155,7 @@ def _scan(a):
 
 
 def _status(a):
+    """Print the status of a device."""
     dev = _device(a, read_montage=False)
     try:
         st, di = dev.status, dev.disk
@@ -170,6 +177,7 @@ def _status(a):
 
 
 def _montage(a):
+    """Print the channels of a device."""
     dev = _device(a)
     try:
         m = dev.montage
@@ -188,6 +196,7 @@ def _montage(a):
 
 
 def _time(a):
+    """Show or set the clock of a device."""
     dev = _device(a, read_montage=False)
     try:
         if a.set:
@@ -199,6 +208,7 @@ def _time(a):
 
 
 def _stream(a):
+    """Write samples as CSV."""
     dev = _device(a)
     out = open(a.output, "w", newline="") if a.output else sys.stdout
     try:
@@ -225,6 +235,7 @@ def _stream(a):
 
 
 def _config(a):
+    """Change the settings of a device."""
     from .constants import DataRecordFlags
     dev = _device(a, read_montage=False)
     try:
@@ -245,6 +256,7 @@ def _config(a):
 
 
 def _simulate(a):
+    """Run a simulated device until interrupted."""
     from .simulator import SiestaSimulator
     with SiestaSimulator(a.serial, a.host, a.register_port, a.control_port) as sim:
         print(f"Simulated Siesta serial={a.serial} on {a.host} (rego UDP {sim.register_port}, "
@@ -257,6 +269,7 @@ def _simulate(a):
 
 
 def _ir_link(a):
+    """Open the infrared link and wait for a device."""
     from .ircfg import IrLink, SerialPort
     link = IrLink(SerialPort(a.port, a.baud_index))
     b = link.wait_beacon()
@@ -265,6 +278,7 @@ def _ir_link(a):
 
 
 def _ir_info(a):
+    """Print all settings read through infrared."""
     link = _ir_link(a)
     try:
         b = link.beacon
@@ -285,6 +299,7 @@ def _ir_info(a):
 
 
 def _ir_set_ip(a):
+    """Set the network addresses through infrared."""
     from .ircfg import IpConfig
     link = _ir_link(a)
     try:
@@ -295,6 +310,7 @@ def _ir_set_ip(a):
 
 
 def _ir_set_time(a):
+    """Set the clock through infrared."""
     link = _ir_link(a)
     try:
         print(link.set_device_time())
@@ -303,6 +319,7 @@ def _ir_set_time(a):
 
 
 def _ir_set_options(a):
+    """Set the option flags through infrared."""
     from .ircfg import OptionFlags
     link = _ir_link(a)
     try:
@@ -318,6 +335,7 @@ def _ir_set_options(a):
 
 
 def _ir_set_wlan(a):
+    """Set the wireless network through infrared."""
     from .ircfg import WlanFlags, pack_wep_key
     link = _ir_link(a)
     try:

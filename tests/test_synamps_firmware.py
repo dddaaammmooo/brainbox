@@ -1,3 +1,5 @@
+"""Tests of finding and loading the SynAmps firmware."""
+
 import os
 import random
 import struct
@@ -31,6 +33,7 @@ def inno_encode(data: bytes) -> bytes:
 
 
 def records_blob(records, end=True):
+    """Encode firmware records, with an end record if wanted."""
     out = b""
     for addr, payload in records:
         out += struct.pack("<BBHB", len(payload), 0, addr, 0) + payload.ljust(16, b"\0") + b"\0"
@@ -40,6 +43,7 @@ def records_blob(records, end=True):
 
 
 def chunked(image: bytes, base: int = 0):
+    """Split an image into records of 16 bytes."""
     return [(base + k, image[k:k + 16]) for k in range(0, len(image), 16)]
 
 
@@ -50,7 +54,10 @@ FAKE_DESCRIPTORS = (bytes.fromhex("12010002000000406e0b0600000001020001")
 
 
 class FilterTests(unittest.TestCase):
+    """The filter of the installer is reversed."""
+
     def test_round_trip(self):
+        """Filtering and reversing gives the original data."""
         rnd = random.Random(1)
         data = bytearray(rnd.randrange(256) for _ in range(4096))
         for k in range(0, 4000, 37):
@@ -61,12 +68,16 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(F.decode_inno_call_filter(inno_encode(data)), data)
 
     def test_non_pe_is_left_alone(self):
+        """Data that is not a program is not changed."""
         blob = b"\xe8\x10\x00\x00\x00" * 4
         self.assertIs(F.normalise_driver(blob), blob)
 
 
 class ExtractTests(unittest.TestCase):
+    """Firmware is found inside a driver file."""
+
     def synthetic(self):
+        """Return an artificial driver file and its two programs."""
         main_img = bytearray(0x400)
         main_img[0x90:0x90 + len(FAKE_DESCRIPTORS)] = FAKE_DESCRIPTORS
         main = chunked(bytes(main_img)) + [(0x2000, b"\xaa\xbb")]        # one external record
@@ -75,6 +86,7 @@ class ExtractTests(unittest.TestCase):
         return blob, loader, main
 
     def test_extract_and_descriptors(self):
+        """Both programs and the USB descriptors are found."""
         blob, loader, main = self.synthetic()
         fw = F.extract_firmware(blob)
         self.assertEqual(fw.loader_offset, 0x100)
@@ -87,12 +99,14 @@ class ExtractTests(unittest.TestCase):
         self.assertIn("TEST", d.strings)
 
     def test_rejects_other_files(self):
+        """A file without firmware is an error."""
         with self.assertRaises(F.FirmwareError):
             F.extract_firmware(bytes(1000))
         with self.assertRaises(F.FirmwareError):
             F.parse_records(bytes(50), 0)
 
     def test_load_sequence(self):
+        """Loading sends the programs in the right order."""
         blob, loader, main = self.synthetic()
         fw = F.extract_firmware(blob)
         log = []
@@ -114,7 +128,10 @@ class ExtractTests(unittest.TestCase):
 
 @unittest.skipUnless(LOADER_FILE and os.path.exists(LOADER_FILE), "set SYNAMPS_LOADER_FILE to run")
 class VendorLoaderFileTests(unittest.TestCase):
+    """The firmware is found in the vendor's file, if there is one."""
+
     def test_vendor_loader_file(self):
+        """The vendor's file contains usable firmware."""
         fw = F.load_driver_file(LOADER_FILE)
         self.assertTrue(fw.inno_filtered)                      # this copy came from the installer
         self.assertEqual((fw.main_offset, fw.loader_offset), (SYN2LDR_MAIN_OFFSET, SYN2LDR_LOADER_OFFSET))
